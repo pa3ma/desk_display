@@ -8,18 +8,21 @@ import crypto from 'node:crypto';
 const SOURCE = readFileSync(new URL('../relay/Code.gs', import.meta.url), 'utf8');
 const TOKEN = 'a'.repeat(32);
 const NOW = Date.parse('2026-11-12T14:05:00+09:00');
-let gas, props, fetches, calendarCalls, fetchReply, events;
+let gas, props, fetches, calendarCalls, fetchReply, events, extraCalendars;
 
 function load() {
   props = new Map([['TOKEN', TOKEN]]);
-  fetches = []; calendarCalls = []; events = [];
+  fetches = []; calendarCalls = []; events = []; extraCalendars = new Map();
   fetchReply = { code: 200, body: JSON.stringify({ statusCode: 100, body: {}, message: 'success' }) };
   const context = {
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (k) => (props.has(k) ? props.get(k) : null),
       setProperty: (k, v) => { props.set(k, String(v)); },
     }) },
-    CalendarApp: { getDefaultCalendar: () => ({ getEvents: (start, end) => { calendarCalls.push([start.getTime(), end.getTime()]); return events; } }) },
+    CalendarApp: {
+      getDefaultCalendar: () => ({ getEvents: (start, end) => { calendarCalls.push([start.getTime(), end.getTime()]); return events; } }),
+      getCalendarById: (id) => (extraCalendars.has(id) ? { getEvents: (start, end) => { calendarCalls.push([start.getTime(), end.getTime(), id]); return extraCalendars.get(id); } } : null),
+    },
     UrlFetchApp: { fetch: (url, options) => {
       fetches.push({ url, options });
       if (fetchReply.throws) throw new Error('network');
@@ -52,12 +55,12 @@ test('トークンが違う・未設定・短い場合は unauthorized で、何
   assert.equal(fetches.length + calendarCalls.length, 0);
 });
 
-test('action なしは、今日0時（日本時間）から7日間の予定を返す', () => {
+test('action なしは、今日0時（日本時間）から31日間の予定を返す', () => {
   const mk = (id, title, s, e, allDay) => ({ getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => allDay });
   events = [mk('e1', '会議', NOW + 3600e3, NOW + 7200e3, false)];
   const out = call({ token: TOKEN });
   const start = Date.parse('2026-11-12T00:00:00+09:00');
-  assert.deepEqual(calendarCalls, [[start, start + 7 * 86400e3]]);
+  assert.deepEqual(calendarCalls, [[start, start + 31 * 86400e3]]);
   assert.deepEqual(out, [{ id: 'e1', title: '会議', start: new Date(NOW + 3600e3).toISOString(), end: new Date(NOW + 7200e3).toISOString(), allDay: false }]);
   assert.equal(fetches.length, 0);
 });
@@ -174,4 +177,14 @@ test('listSwitchBotDevices: トークンとシークレットが未設定なら�
   assert.equal(gas.listSwitchBotDevices().length, 0);
   assert.equal(fetches.length, 0);
   assert.ok(logged.some((line) => line.includes('SWITCHBOT_TOKEN')));
+});
+
+test('CALENDAR_IDS があれば、既定に加えてそのカレンダーの予定も開始順に混ぜて返す。見つからないIDは飛ばす', () => {
+  const mk = (id, title, s, e) => ({ getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => false });
+  events = [mk('d1', '既定の予定', NOW + 7200e3, NOW + 9000e3)];
+  extraCalendars.set('team@group.calendar.google.com', [mk('t1', '練習試合', NOW + 3600e3, NOW + 5400e3), mk('d1', '既定の予定', NOW + 7200e3, NOW + 9000e3)]);
+  props.set('CALENDAR_IDS', ' team@group.calendar.google.com , missing@example.com ,, ');
+  const out = call({ token: TOKEN });
+  assert.deepEqual(out.map((e) => e.title), ['練習試合', '既定の予定']);
+  assert.deepEqual(calendarCalls.map((c) => c[2] ?? 'default'), ['default', 'team@group.calendar.google.com']);
 });

@@ -30,6 +30,7 @@ EVENTS = [
     {"id": "e2", "title": "部品の受け取り", "start": "2026-11-12T01:15:00.000Z", "end": "2026-11-12T01:30:00.000Z", "allDay": False},
     {"id": "e3", "title": "歯医者", "start": "2026-11-14T06:00:00.000Z", "end": "2026-11-14T07:00:00.000Z", "allDay": False},
     {"id": "e4", "title": "出張", "start": "2026-11-15T15:00:00.000Z", "end": "2026-11-16T15:00:00.000Z", "allDay": True},
+    {"id": "e5", "title": "遠征", "start": "2026-12-10T01:00:00.000Z", "end": "2026-12-10T03:00:00.000Z", "allDay": False},
 ]
 BATTERY_MOCK = """
 (() => {
@@ -238,7 +239,9 @@ def run_tabs_and_week(browser):
     check("タブ: 週間が選択状態", page.get_attribute("#tabs [data-tab=week]", "aria-current") == "page"
           and page.get_attribute("#tabs [data-tab=home]", "aria-current") is None)
     days = page.locator("#week-days > li")
-    check("週間: 7日分の列がある", days.count() == 7, str(days.count()))
+    check("週間: 1か月（31日）分の列がある", days.count() == 31, str(days.count()))
+    check("週間: 28日後の予定がその日に出る（1か月先まで見える）", "遠征" in days.nth(28).inner_text() and "遠征" not in days.nth(27).inner_text(), days.nth(28).inner_text())
+    check("週間: 先頭の日と月が替わる日に「n月」が出る", "11月" in days.nth(0).inner_text() and "12月" in days.nth(19).inner_text() and "月" not in days.nth(1).inner_text().replace("曜日", ""), days.nth(19).inner_text())
     check("週間: 今日の列に印と見出し", days.nth(0).get_attribute("data-today") == "true" and "木" in days.nth(0).inner_text())
     check("週間: 今日の予定が今日の列に出る", "設計レビュー" in days.nth(0).inner_text() and "10:15" in days.nth(0).inner_text())
     check("週間: 2日後の予定がその列に出る", "歯医者" in days.nth(2).inner_text() and "歯医者" not in days.nth(1).inner_text(), days.nth(2).inner_text())
@@ -334,6 +337,122 @@ def run_reminders(browser):
     go(page, "week")
     check("リマインダー: 削除すると週間からも消える", "ゴミ出し" not in page.inner_text("#week-days"))
     check("リマインダーまわり: ページのエラーなし", not errors, "; ".join(errors))
+    page.context.close()
+
+
+def open_packing(page):
+    """持ち物の予定の表は閉じた状態で始まるので、すべて開く"""
+    for i in range(page.locator(".pack-toggle").count()):
+        toggle = page.locator(".pack-toggle").nth(i)
+        if toggle.get_attribute("aria-expanded") == "false":
+            toggle.click()
+
+
+# ------------------------------------------------------------------ 持ち物（予定ごとの確認表）
+def run_packing(browser):
+    page, state, errors = new_page(browser, settings={}, events=EVENTS)
+    open_app(page)
+    go(page, "packing")
+    check("持ち物: 予定の表は閉じた状態で始まり、要約が出る", page.locator(".pack-toggle[aria-expanded=false]").count() == 5
+          and page.locator(".pack-table").count() == 0 and "未設定" in page.locator("#pack-events > section").nth(0).inner_text())
+    open_packing(page)
+    check("持ち物: 見出しをタップすると表が開く", page.locator(".pack-table").count() == 5)
+    sections = page.locator("#pack-events > section")
+    check("持ち物: 1か月先までの予定ごとに表が出る", sections.count() == 5, str(sections.count()))
+    check("持ち物: 最初は行がない", sections.nth(0).locator("tbody tr").count() == 1 and "行を追加" in sections.nth(0).inner_text())
+
+    page.fill("#pack-opt-form [name=name]", "   ")
+    page.click("#pack-opt-form button[type=submit]")
+    check("持ち物: 空の選択肢はエラー", page.inner_text("[data-pack-error=name]") != "")
+    page.fill("#pack-opt-form [name=name]", "水筒")
+    page.click("#pack-opt-form button[type=submit]")
+    check("持ち物: 選択肢を追加すると一覧に出る", "水筒" in page.inner_text("#pack-options"))
+    check("持ち物: 追加後は入力欄が空に戻る", page.input_value("#pack-opt-form [name=name]") == "")
+
+    sections.nth(0).locator("button.pack-add").click()
+    check("持ち物: 行を追加すると1行増える", sections.nth(0).locator("tbody tr").count() == 1 and sections.nth(0).locator("tbody select").count() == 1)
+    sections.nth(0).locator("tbody select").select_option("水筒")
+    sections.nth(0).locator("input[data-field=minato]").check()
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    open_packing(page)
+    check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("tbody select").input_value() == "水筒")
+    check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=minato]").is_checked())
+    check("持ち物: 別の予定の表には影響しない", page.locator("#pack-events > section").nth(1).locator("tbody tr").count() == 1
+          and "行を追加" in page.locator("#pack-events > section").nth(1).inner_text())
+
+    page.locator("#pack-events > section").nth(1).locator("button.pack-add").click()
+    row_select = page.locator("#pack-events > section").nth(1).locator("tbody select")
+    row_select.select_option(label="＋ 新しい持ち物を追加…")
+    check("持ち物: 行の中で「追加」を選ぶと名前の入力欄が出る", page.locator("#pack-events > section").nth(1).locator("input[name=name]").count() == 1)
+    page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("   ")
+    page.locator("#pack-events > section").nth(1).locator("form.pack-new button[type=submit]").click()
+    check("持ち物: 行の中の追加も空はエラー", page.locator("#pack-events > section").nth(1).locator("p.error").count() == 1)
+    page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("傘")
+    page.locator("#pack-events > section").nth(1).locator("form.pack-new button[type=submit]").click()
+    check("持ち物: 行の中で足した持ち物は選択肢に入り、その行に入る", "傘" in page.inner_text("#pack-options") and page.locator("#pack-events > section").nth(1).locator("tbody select").input_value() == "傘")
+    page.locator("#pack-events > section").nth(1).locator("tbody select").select_option("水筒")
+    page.locator("#pack-events > section").nth(0).locator("button.pack-remove").click()
+    check("持ち物: 行を削除すると表から消える", "行を追加" in page.locator("#pack-events > section").nth(0).inner_text())
+    page.locator("#pack-options li", has_text="水筒").locator("button[data-action=remove-option]").click()
+    check("持ち物: 選択肢を削除すると一覧から消える", "水筒" not in page.inner_text("#pack-options"))
+    check("持ち物: 初めて開くと初期リストが入っている", "塩タブ" in page.inner_text("#pack-options") and "ユニフォーム:はちまき" in page.inner_text("#pack-options"))
+    sections.nth(1).locator("input[data-field=count]").fill("5")
+    sections.nth(1).locator("input[data-field=count]").press("Enter")
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    open_packing(page)
+    check("持ち物: 個数は再読み込みしても残る", page.locator("#pack-events > section").nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
+    sections.nth(1).locator(".pack-toggle").click()
+    check("持ち物: もう一度タップすると閉じ、持ち物の件数とチェック数の要約が出る",
+          page.locator(".pack-table").count() == 4 and "1件" in sections.nth(1).inner_text() and "KND 0/1" in sections.nth(1).inner_text(),
+          sections.nth(1).inner_text())
+    check("持ち物まわり: ページのエラーなし", not errors, "; ".join(errors))
+    page.context.close()
+
+
+# ------------------------------------------------------------------ 持ち物のパッケージ（大分類）
+def run_packing_packages(browser):
+    page, state, errors = new_page(browser, settings={}, events=EVENTS)
+    open_app(page)
+    go(page, "packing")
+    open_packing(page)
+    sections = page.locator("#pack-events > section")
+    check("パッケージ: 初めは3つとも空", page.locator("#pack-packages li").count() == 3 and page.locator("#pack-packages .pack-empty").count() == 3)
+
+    sections.nth(0).locator("button.pack-add").click()
+    check("パッケージ: 行の選択肢に中分類（着替え・ユニフォーム）が出る", sections.nth(0).locator("optgroup[label=着替え]").count() == 1 and sections.nth(0).locator("optgroup[label=ユニフォーム]").count() == 1)
+    sections.nth(0).locator("tbody select").select_option("塩タブ")
+    sections.nth(0).locator("input[data-field=count]").fill("5")
+    sections.nth(0).locator("input[data-field=count]").press("Enter")
+    sections.nth(0).locator("button.pack-add").click()
+    sections.nth(0).locator("tbody tr").nth(1).locator("select").select_option("着替え:上")
+
+    sections.nth(0).locator("button.pack-add").click()
+    sections.nth(0).locator("[data-package-for]").select_option("大会")
+    sections.nth(0).locator("button[data-action=save-package]").click()
+    check("パッケージ: 選んだ行だけが保存される（未選択の行は除く）", "大会のパッケージに2件を保存しました" in sections.nth(0).inner_text())
+    check("パッケージ: 一覧に中分類つきで出る", "塩タブ×5" in page.inner_text("#pack-packages") and "着替え: 上×1" in page.inner_text("#pack-packages"))
+
+    sections.nth(1).locator("[data-package-for]").select_option("大会")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 別の予定に適用すると持ち物が一括で入る", sections.nth(1).locator("tbody tr").count() == 2 and "2件追加しました" in sections.nth(1).inner_text())
+    check("パッケージ: 個数も一緒に入る", sections.nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
+    check("パッケージ: 適用先の選択（大会）が再描画後も残る", sections.nth(1).locator("[data-package-for]").input_value() == "大会")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 2回目は重ねて入れない", sections.nth(1).locator("tbody tr").count() == 2 and "すべて入っています" in sections.nth(1).inner_text())
+    sections.nth(1).locator("[data-package-for]").select_option("練習試合")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 空のパッケージはエラーを出す", "まだ空です" in sections.nth(1).inner_text())
+
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    open_packing(page)
+    check("パッケージ: 再読み込みしても残る", "塩タブ×5" in page.inner_text("#pack-packages"))
+    check("パッケージまわり: ページのエラーなし", not errors, "; ".join(errors))
     page.context.close()
 
 
@@ -554,7 +673,8 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_first_use, run_tabs_and_week, run_notifications, run_reminders,
-                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch):
+                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
+                             run_packing_packages):
                 scenario(browser)
             browser.close()
     finally:

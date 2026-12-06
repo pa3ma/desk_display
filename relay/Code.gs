@@ -2,7 +2,8 @@
  * 卓上ディスプレイ用の中継（Google Apps Script）
  *
  * できること:
- *  1. 自分の既定カレンダーの「今日から7日間」の予定を JSON で返す。
+ *  1. 自分の既定カレンダー（と、スクリプト プロパティ CALENDAR_IDS に入れたカレンダー）の
+ *     「今日から31日間」の予定を JSON で返す。
  *     返すのは 題名・開始・終了・終日かどうか だけ（説明・場所・参加者は返さない）。
  *  2. 登録した1台の SwitchBot プラグを入れる／切る（タブレットの充電制御用）。
  *  3. アプリからの連絡が30分途絶えたら、プラグを自動で入れる（電池切れ防止）。
@@ -29,7 +30,7 @@
  *  2. 左の時計アイコン「トリガー」→「トリガーを追加」
  *     実行する関数: failSafe / イベントのソース: 時間主導型 / 分ベースのタイマー / 15分おき
  */
-var WINDOW_DAYS = 7;
+var WINDOW_DAYS = 31;
 var FAIL_SAFE_MS = 30 * 60 * 1000;
 var JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 var DAY_MS = 24 * 60 * 60 * 1000;
@@ -70,16 +71,46 @@ function weekWindow_(nowMs) {
   return { start: new Date(startMs), end: new Date(startMs + WINDOW_DAYS * DAY_MS) };
 }
 
+/** 予定を読むカレンダー: 既定のカレンダーと、スクリプト プロパティ CALENDAR_IDS（カンマ区切り）のカレンダー */
+function calendars_() {
+  var list = [CalendarApp.getDefaultCalendar()];
+  var ids = (props_().getProperty('CALENDAR_IDS') || '').split(',');
+  ids.forEach(function (raw) {
+    var id = raw.trim();
+    var calendar = id ? CalendarApp.getCalendarById(id) : null;
+    if (calendar) list.push(calendar);
+  });
+  return list;
+}
+
 function listEvents_() {
   var range = weekWindow_(nowMs_());
-  return CalendarApp.getDefaultCalendar().getEvents(range.start, range.end).map(function (ev) {
-    return {
-      id: ev.getId(),
-      title: ev.getTitle(),
-      start: ev.getStartTime().toISOString(),
-      end: ev.getEndTime().toISOString(),
-      allDay: ev.isAllDayEvent()
-    };
+  var seen = {};
+  var out = [];
+  calendars_().forEach(function (calendar) {
+    calendar.getEvents(range.start, range.end).forEach(function (ev) {
+      var id = ev.getId();
+      if (seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id,
+        title: ev.getTitle(),
+        start: ev.getStartTime().toISOString(),
+        end: ev.getEndTime().toISOString(),
+        allDay: ev.isAllDayEvent()
+      });
+    });
+  });
+  return out.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
+}
+
+/**
+ * 予定が出ないとき用: 編集画面で関数 listCalendars を選んで「実行」→ 実行ログに、
+ * このアカウントで見えるカレンダーの名前とIDが出る。予定を読みたいカレンダーのIDを CALENDAR_IDS に入れる。
+ */
+function listCalendars() {
+  CalendarApp.getAllCalendars().forEach(function (c) {
+    console.log(c.getName() + ' | ' + c.getId());
   });
 }
 

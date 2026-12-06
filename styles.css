@@ -40,9 +40,10 @@ ol, ul { list-style: none; padding: 0; }
 
 .screen { display: none; flex: 1; min-height: 0; padding: var(--pad); position: relative; }
 body[data-screen="home"] #screen-home { display: grid; }
-body[data-screen="week"] #screen-week { display: flex; }
+body[data-screen="week"] #screen-week { display: block; overflow-y: auto; }
 body[data-screen="weather"] #screen-weather { display: flex; }
 body[data-screen="timer"] #screen-timer { display: flex; }
+body[data-screen="packing"] #screen-packing { display: block; overflow-y: auto; }
 body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto; }
 
 .message { font-size: 3vmin; }
@@ -51,7 +52,7 @@ body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto
 
 /* ---------- 下端のタブ ---------- */
 #tabs {
-  flex: none; display: grid; grid-template-columns: repeat(4, 1fr);
+  flex: none; display: grid; grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--line); background: rgba(0, 0, 0, 0.18);
 }
 #tabs a {
@@ -104,24 +105,20 @@ body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto
 .events .e-time { color: var(--amber); }
 .events .e-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- 週間 ---------- */
-#screen-week { flex-direction: column; }
-.week-days { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 1vmin; }
+/* ---------- 予定（今日から1か月を日ごとに縦に並べる。縦にスクロール） ---------- */
 .week-days > li {
-  min-width: 0; display: flex; flex-direction: column; gap: 0.8vmin;
-  border-left: 1px solid var(--line); padding: 0 0.8vmin;
+  min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 2vmin;
+  border-top: 1px solid var(--line); padding: 1.2vmin 0;
 }
-.week-days > li:first-child { border-left: 0; }
-.wd-head { font-size: 3vmin; padding: 0.4vmin 1vmin; border-radius: 1vmin; }
+.week-days > li:first-child { border-top: 0; }
+.wd-month { flex-basis: 100%; font-size: 3.6vmin; font-weight: 500; color: var(--amber); margin: 1.4vmin 0 0.6vmin; }
+.wd-head { flex: none; width: 9vmin; text-align: center; font-size: 3vmin; padding: 0.4vmin 1vmin; border-radius: 1vmin; }
 .week-days > li[data-today="true"] .wd-head { background: var(--paper); color: var(--ground); font-weight: 700; }
-.wd-items { display: flex; flex-direction: column; gap: 1.2vmin; font-size: 2.6vmin; line-height: 1.3; }
-/* 細い列でも題名が読めるよう、時刻を上の行に置き、題名は2行まで折り返す */
-.wd-items li { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
-.wd-items .wd-time { display: block; }
+.wd-items { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.8vmin; font-size: 2.8vmin; line-height: 1.35; }
+.wd-items li { display: block; overflow-wrap: anywhere; }
 .wd-items .wd-allday { background: rgba(232, 167, 43, 0.28); border-radius: 0.6vmin; padding: 0 0.8vmin; }
-.wd-items .wd-time { color: var(--amber); margin-right: 0.6vmin; }
+.wd-items .wd-time { color: var(--amber); margin-right: 1vmin; }
 .wd-items .wd-reminder { color: var(--muted); }
-.wd-items .wd-more { color: var(--muted); }
 
 /* ---------- 24時間の天気 ---------- */
 #screen-weather { flex-direction: column; }
@@ -236,18 +233,54 @@ body.dim #dim { opacity: var(--dim-level); pointer-events: auto; }
   .bar-strip { grid-template-columns: 1fr 4.2em; grid-template-rows: auto 1fr; }
   .bar-strip .bar-phase { grid-column: 1 / -1; }
 
-  .week-days { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 1fr); gap: 0; }
-  .week-days > li {
-    flex-direction: row; align-items: flex-start; gap: 2vmin;
-    border-left: 0; border-top: 1px solid var(--line); padding: 1vmin 0; overflow: hidden;
-  }
-  .week-days > li:first-child { border-top: 0; }
-  .wd-head { flex: none; width: 9vmin; text-align: center; }
-  .wd-items { flex: 1; min-width: 0; flex-direction: row; flex-wrap: wrap; gap: 0.6vmin 2.4vmin; font-size: 2.6vmin; }
-  .wd-items li { max-width: 100%; display: block; }
-  .wd-items .wd-time { display: inline; }
-
   .w-hours { grid-template-columns: repeat(6, 1fr); }
   .remaining { font-size: 34vmin; }
   .bar-large { height: 12vmin; }
 }
+
+/* ---------- 持ち物（予定ごとの確認表） ---------- */
+.packing-inner { max-width: 62em; margin: 0 auto; padding-bottom: 6vmin; user-select: text; }
+#screen-packing h1 { font-size: 5vmin; font-weight: 500; margin-bottom: 1vmin; }
+#screen-packing h2 { font-size: 3.6vmin; font-weight: 500; margin: 2vmin 0 1vmin; }
+.pack-event { border-top: 1px solid var(--line); }
+.pack-head { font-size: 3.2vmin; font-weight: 400; margin: 0; }
+.pack-toggle {
+  width: 100%; min-height: 72px; min-width: 0; display: grid; grid-template-columns: 1fr auto; align-items: center;
+  column-gap: 2vmin; row-gap: 0.4vmin; padding: 1.2vmin 0; text-align: left; border: 0; background: transparent; color: inherit; font: inherit;
+}
+.pack-line { display: flex; flex-wrap: wrap; gap: 0 2.4vmin; align-items: baseline; }
+.pack-line .e-time { color: var(--amber); }
+.pack-sum { grid-column: 1; font-size: 2.5vmin; color: var(--muted); }
+.pack-caret { grid-column: 2; grid-row: 1 / span 2; font-size: 3.6vmin; color: var(--muted); padding: 0 1vmin; }
+.pack-table { width: 100%; border-collapse: collapse; margin-top: 1.2vmin; font-size: 3vmin; }
+.pack-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 2.6vmin; padding: 0.8vmin 1vmin; border-bottom: 1px solid var(--faint); }
+.pack-table td { padding: 0.6vmin 1vmin; border-bottom: 1px solid var(--faint); }
+.pack-table th:nth-child(n+2), .pack-check-cell { width: 14vmin; text-align: center; }
+.pack-table select { width: calc(100% - 9vmin); min-height: 64px; font-size: 3vmin; color: var(--paper); background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); border-radius: 0.8vmin; padding: 0 1.4vmin; font-family: inherit; }
+.pack-table select option { color: #111; }
+.pack-table input[type="checkbox"] { width: 5vmin; height: 5vmin; min-height: 0; margin: 0; }
+.pack-remove { min-height: 64px; min-width: 0; width: 7vmin; margin-left: 1vmin; padding: 0; font-size: 3.4vmin; background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.pack-add { margin-top: 1.4vmin; min-height: 64px; min-width: 0; font-size: 2.8vmin; padding: 1vmin 3vmin; }
+.pack-empty { color: var(--muted); font-size: 2.6vmin; text-align: center; padding: 1.4vmin; }
+.pack-options { margin-top: 5vmin; padding-top: 2vmin; border-top: 1px solid var(--line); }
+.pack-chips { display: flex; flex-wrap: wrap; gap: 1.2vmin; margin-bottom: 2vmin; }
+.pack-chips li { display: flex; align-items: center; gap: 1.4vmin; padding: 0.4vmin 1.4vmin 0.4vmin 2vmin; border: 1px solid var(--line); border-radius: 999px; font-size: 3vmin; }
+.pack-chips li .pack-empty { padding: 0; border: 0; }
+.pack-chips button { min-height: 56px; min-width: 0; font-size: 2.4vmin; padding: 0.8vmin 2vmin; }
+.pack-options form { max-width: 48em; }
+.pack-new { display: flex; flex-wrap: wrap; gap: 1vmin; margin-top: 1vmin; }
+.pack-new input { flex: 1 1 24vmin; min-height: 64px; font-size: 3vmin; }
+.pack-new button { min-height: 64px; min-width: 0; font-size: 2.8vmin; padding: 1vmin 2.4vmin; }
+.pack-new .error { width: 100%; }
+.pack-count-cell { width: 13vmin; text-align: center; }
+.pack-count-cell input { width: 100%; min-height: 56px; text-align: center; font-size: 3vmin; padding: 0; }
+.pack-package { display: flex; flex-wrap: wrap; gap: 1vmin; align-items: center; margin-top: 1.2vmin; }
+.pack-package select { min-height: 64px; font-size: 2.8vmin; color: var(--paper); background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); border-radius: 0.8vmin; padding: 0 1.4vmin; font-family: inherit; }
+.pack-package select option { color: #111; }
+.pack-package button { min-height: 64px; min-width: 0; font-size: 2.6vmin; padding: 1vmin 2.4vmin; }
+.pack-notice { width: 100%; font-size: 2.6vmin; color: var(--amber); }
+.pack-package .error { width: 100%; }
+.pack-packages { display: grid; gap: 1.6vmin; margin-bottom: 2vmin; }
+.pack-packages li { display: grid; gap: 0.4vmin; font-size: 2.8vmin; }
+.pack-packages .pack-group { color: var(--muted); font-size: 2.6vmin; }
+.pack-packages .pack-empty { text-align: left; padding: 0; }

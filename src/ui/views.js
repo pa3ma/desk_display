@@ -7,11 +7,15 @@ import {
 import { weatherLabel, nextHours, rainNotice } from '../services/weather.js';
 import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
-import { weekDays, eventsByDay, jstDayStart } from '../core/week.js';
+import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
+import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions, summarizeRows } from '../core/packing.js';
+
+// もちものの選択肢の末尾にある「追加」。名前にはなり得ない値にしておく
+export const ADD_CHOICE = '\u0001';
 
 const BAR_COUNT = 20;
-const WEEK_MAX_ROWS = 6;
+const PACKING_MAX_EVENTS = 100;
 const WEEKDAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
 
 const byId = (root, id) => root.getElementById(id);
@@ -123,7 +127,7 @@ export function renderHome(root, state) {
     li.append(make(root, 'span', 'e-time', time), make(root, 'span', 'e-title', title));
     return li;
   }));
-  setText(byId(root, 'c-message'), events.length === 0 ? 'このあと7日間の予定はありません' : '');
+  setText(byId(root, 'c-message'), events.length === 0 ? 'このあとの予定はありません' : '');
   setText(byId(root, 'c-status'), statusLine(calendar));
 }
 
@@ -150,19 +154,17 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
   setText(byId(root, 'week-message'), message);
   setText(byId(root, 'week-status'), calendar.data ? statusLine(calendar) : '');
 
-  const days = weekDays(nowMs);
+  // 1か月分を日ごとに縦に並べる（画面は縦にスクロールする）
+  const days = weekDays(nowMs, WINDOW_DAYS);
   const buckets = eventsByDay(calendar.data ?? [], days);
   const today = jstDayStart(nowMs);
-  const model = days.map((day, i) => {
-    const rows = dayRows(buckets[i], reminders, day);
-    return {
-      head: formatWeekHead(day.startMs),
-      label: `${WEEKDAY_NAMES[new Date(day.startMs + 9 * 3600e3).getUTCDay()]}曜日`,
-      today: day.startMs === today,
-      rows: rows.slice(0, rows.length > WEEK_MAX_ROWS ? WEEK_MAX_ROWS - 1 : WEEK_MAX_ROWS),
-      more: rows.length > WEEK_MAX_ROWS ? rows.length - (WEEK_MAX_ROWS - 1) : 0,
-    };
-  });
+  const model = days.map((day, i) => ({
+    head: formatWeekHead(day.startMs),
+    month: monthLabelOf(day.startMs, i === 0),
+    label: `${WEEKDAY_NAMES[new Date(day.startMs + 9 * 3600e3).getUTCDay()]}曜日`,
+    today: day.startMs === today,
+    rows: dayRows(buckets[i], reminders, day),
+  }));
 
   setChildren(byId(root, 'week-days'), JSON.stringify(model), () => model.map((day) => {
     const li = make(root, 'li');
@@ -175,10 +177,238 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
       item.append(row.title);
       items.append(item);
     }
-    if (day.more > 0) items.append(make(root, 'li', 'wd-more', `ほか ${day.more} 件`));
+    if (day.month !== '') li.append(make(root, 'p', 'wd-month', day.month));
     li.append(make(root, 'p', 'wd-head', day.head), items);
     return li;
   }));
+}
+
+// ---------- 持ち物 ----------
+// 予定ごとの表: もちもの（選択肢から選ぶ）、3710・KND（チェック）
+function packingModel(packing, nowMs, calendar, settings) {
+  const message = calendarMessage(settings, calendar);
+  if (message !== '') return { message, events: [], options: packing.options };
+  // 1か月分を日付順に（終日の予定も日付どおりの位置に）
+  const events = calendar.data
+    .filter((e) => e.endMs > nowMs)
+    .sort((a, b) => a.startMs - b.startMs)
+    .slice(0, PACKING_MAX_EVENTS)
+    .map((e) => ({ id: e.id, time: formatEventTime(e, nowMs), title: e.title, rows: rowsFor(packing, e.id) }));
+  return { message: events.length === 0 ? 'このあとの予定はありません' : '', events, options: packing.options };
+}
+
+function packingRow(root, event, row, index, options, adding) {
+  const tr = make(root, 'tr');
+  const addingHere = adding && adding.eventId === event.id && adding.index === index ? adding : null;
+
+  const itemCell = make(root, 'td');
+  const select = make(root, 'select');
+  select.dataset.event = event.id;
+  select.dataset.index = String(index);
+  select.dataset.field = 'item';
+  select.setAttribute('aria-label', 'もちもの');
+  // 選択肢から消えた名前でも、行の中身は見えるように残す
+  const names = row.item === '' || options.includes(row.item) ? options : [...options, row.item];
+  const blank = make(root, 'option', '', '選んでください');
+  blank.value = '';
+  select.append(blank);
+  // 中分類（「着替え:」など）ごとにまとめて並べる
+  for (const { group, items } of groupOptions(names)) {
+    const optgroup = make(root, 'optgroup');
+    optgroup.label = group;
+    for (const name of items) {
+      const option = make(root, 'option', '', name.includes(':') ? name.slice(name.indexOf(':') + 1) : name);
+      option.value = name;
+      optgroup.append(option);
+    }
+    select.append(optgroup);
+  }
+  const add = make(root, 'option', '', '＋ 新しい持ち物を追加…');
+  add.value = ADD_CHOICE;
+  select.append(add);
+  select.value = addingHere ? ADD_CHOICE : row.item;
+  const remove = make(root, 'button', 'pack-remove', '×');
+  remove.type = 'button';
+  remove.dataset.action = 'remove-row';
+  remove.dataset.event = event.id;
+  remove.dataset.index = String(index);
+  remove.setAttribute('aria-label', '行を削除');
+  itemCell.append(select, remove);
+  if (addingHere) itemCell.append(packingAddForm(root, event.id, index, addingHere));
+
+  const countCell = make(root, 'td', 'pack-count-cell');
+  const count = make(root, 'input');
+  count.type = 'number';
+  count.min = '0';
+  count.max = String(COUNT_MAX);
+  count.step = '1';
+  count.inputMode = 'numeric';
+  count.value = String(row.count);
+  count.dataset.event = event.id;
+  count.dataset.index = String(index);
+  count.dataset.field = 'count';
+  count.setAttribute('aria-label', '個数');
+  countCell.append(count);
+
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'minato', '3710', row.minato));
+  tr.append(packingCheck(root, event.id, index, 'kanade', 'KND', row.kanade));
+  return tr;
+}
+
+// 行の中の追加欄。Enter か「追加」で選択肢に足し、その行に入れる
+function packingAddForm(root, eventId, index, adding) {
+  const form = make(root, 'form', 'pack-new');
+  form.noValidate = true;
+  form.dataset.event = eventId;
+  form.dataset.index = String(index);
+  const input = make(root, 'input');
+  input.name = 'name';
+  input.maxLength = 20;
+  input.autocomplete = 'off';
+  input.placeholder = '持ち物の名前';
+  input.value = adding.value ?? '';
+  input.setAttribute('aria-label', '新しい持ち物の名前');
+  const submit = make(root, 'button', 'pack-new-submit', '追加');
+  submit.type = 'submit';
+  const cancel = make(root, 'button', 'pack-new-cancel', '取消');
+  cancel.type = 'button';
+  cancel.dataset.action = 'cancel-add';
+  form.append(input, submit, cancel);
+  if (adding.error) form.append(make(root, 'p', 'error', adding.error));
+  return form;
+}
+
+function packingCheck(root, eventId, index, who, label, checked) {
+  const td = make(root, 'td', 'pack-check-cell');
+  const input = make(root, 'input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.dataset.event = eventId;
+  input.dataset.index = String(index);
+  input.dataset.field = who;
+  input.setAttribute('aria-label', `${label}が持つ`);
+  td.append(input);
+  return td;
+}
+
+// 予定ごとのパッケージ操作: 大分類を選んで、表に適用する／いまの表を保存する
+function packingPackageBar(root, event, packages, notice) {
+  const bar = make(root, 'div', 'pack-package');
+  const select = make(root, 'select');
+  select.dataset.packageFor = event.id;
+  select.setAttribute('aria-label', 'パッケージの大分類');
+  for (const name of PACKAGE_NAMES) {
+    const option = make(root, 'option', '', `${name}（${packages[name].length}件）`);
+    option.value = name;
+    select.append(option);
+  }
+  const apply = make(root, 'button', '', 'パッケージを適用');
+  apply.type = 'button';
+  apply.dataset.action = 'apply-package';
+  apply.dataset.event = event.id;
+  const save = make(root, 'button', '', '今の表を保存');
+  save.type = 'button';
+  save.dataset.action = 'save-package';
+  save.dataset.event = event.id;
+  bar.append(select, apply, save);
+  if (notice) bar.append(make(root, 'p', notice.error ? 'error' : 'pack-notice', notice.text));
+  return bar;
+}
+
+// 見出しは開閉ボタン。閉じているときは要約（件数と、3710・KND のチェック済み数）だけを出す
+function packingEvent(root, event, options, adding, packages, notice, isOpen) {
+  const section = make(root, 'section', 'pack-event');
+  const head = make(root, 'h2', 'pack-head');
+  const toggle = make(root, 'button', 'pack-toggle');
+  toggle.type = 'button';
+  toggle.dataset.action = 'toggle-event';
+  toggle.dataset.event = event.id;
+  toggle.setAttribute('aria-expanded', String(isOpen));
+  const sum = summarizeRows(event.rows);
+  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.minato}/${sum.total}　KND ${sum.kanade}/${sum.total}`;
+  const line = make(root, 'span', 'pack-line');
+  line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
+  toggle.append(line, make(root, 'span', 'pack-sum', summary), make(root, 'span', 'pack-caret', isOpen ? '▾' : '▸'));
+  head.append(toggle);
+  if (!isOpen) {
+    section.append(head);
+    return section;
+  }
+
+  const table = make(root, 'table', 'pack-table');
+  const thead = make(root, 'thead');
+  const headRow = make(root, 'tr');
+  for (const label of ['もちもの', '個数', '3710', 'KND']) headRow.append(make(root, 'th', '', label));
+  thead.append(headRow);
+  const tbody = make(root, 'tbody');
+  if (event.rows.length === 0) {
+    const tr = make(root, 'tr');
+    const td = make(root, 'td', 'pack-empty', '「行を追加」で持ち物を入れます');
+    td.colSpan = 4;
+    tr.append(td);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  event.rows.forEach((row, i) => tbody.append(packingRow(root, event, row, i, options, adding)));
+
+  const add = make(root, 'button', 'pack-add', '行を追加');
+  add.type = 'button';
+  add.dataset.action = 'add-row';
+  add.dataset.event = event.id;
+  section.append(head, packingPackageBar(root, event, packages, notice?.eventId === event.id ? notice : null), table, add);
+  return section;
+}
+
+// adding: 行の中で新しい持ち物を書いている途中の行 { eventId, index, value?, error? }、または null
+// notice: パッケージ操作の結果 { eventId, text, error? }、または null
+export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {}, open = new Set() }) {
+  const model = packingModel(packing, nowMs, calendar, settings);
+  setText(byId(root, 'pack-message'), model.message);
+  const list = byId(root, 'pack-events');
+  setChildren(list, JSON.stringify({ model, adding, notice, packages: packing.packages, open: [...open] }), () =>
+    model.events.map((event) => {
+      const section = packingEvent(root, event, model.options, adding, packing.packages, notice, open.has(event.id));
+      const chosen = section.querySelector('[data-package-for]');
+      if (chosen && PACKAGE_NAMES.includes(selected[event.id])) chosen.value = selected[event.id];
+      return section;
+    }));
+
+  setChildren(byId(root, 'pack-packages'), JSON.stringify(packing.packages), () =>
+    PACKAGE_NAMES.map((name) => {
+      const li = make(root, 'li');
+      li.append(make(root, 'strong', '', name));
+      const items = packing.packages[name];
+      if (items.length === 0) {
+        li.append(make(root, 'span', 'pack-empty', 'まだ空です。予定の表を整えて「今の表を保存」で作ります'));
+        return li;
+      }
+      const counts = new Map(items.map((e) => [e.item, e.count]));
+      for (const { group, items: names } of groupOptions(items.map((e) => e.item))) {
+        const text = names.map((n) => `${n.includes(':') ? n.slice(n.indexOf(':') + 1) : n}×${counts.get(n)}`).join('、');
+        li.append(make(root, 'span', 'pack-group', `${group}: ${text}`));
+      }
+      return li;
+    }));
+
+  const chips = byId(root, 'pack-options');
+  setChildren(chips, JSON.stringify(packing.options), () => {
+    if (packing.options.length === 0) return [make(root, 'li', 'pack-empty', 'まだ選択肢がありません')];
+    return packing.options.map((name) => {
+      const li = make(root, 'li');
+      li.append(make(root, 'span', 'pack-name', name));
+      const remove = make(root, 'button', '', '削除');
+      remove.type = 'button';
+      remove.dataset.action = 'remove-option';
+      remove.dataset.option = name;
+      remove.setAttribute('aria-label', `${name}を選択肢から削除`);
+      li.append(remove);
+      return li;
+    });
+  });
+}
+
+export function renderPackingError(root, text) {
+  setText(root.querySelector('[data-pack-error="name"]'), text);
 }
 
 // ---------- 24時間の天気 ----------
