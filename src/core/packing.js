@@ -140,6 +140,16 @@ export function prunePacking(data, nowMs) {
   return { ...data, lists };
 }
 
+// 予定の表の要約: 持ち物を選んだ行の数と、3710・KND のチェック済みの数
+export function summarizeRows(rows) {
+  const chosen = rows.filter((r) => r.item !== '');
+  return {
+    total: chosen.length,
+    minato: chosen.filter((r) => r.minato).length,
+    kanade: chosen.filter((r) => r.kanade).length,
+  };
+}
+
 // 行の中で新しい持ち物を書いたとき: 選択肢に足し、その行に入れる
 export function addOptionToRow(data, eventId, index, value) {
   const added = addOption(data, value);

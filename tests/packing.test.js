@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   emptyPacking, loadPacking, savePacking, addOption, removeOption, rowsFor, addRow, setRowItem,
   setRowCheck, setRowCount, removeRow, prunePacking, addOptionToRow, MAX_OPTIONS, MAX_ROWS, ITEM_MAX,
-  DEFAULT_OPTIONS,
+  DEFAULT_OPTIONS, summarizeRows,
 } from '../src/core/packing.js';
 import { fakeStorage } from './helpers.js';
 
@@ -148,4 +148,14 @@ test('setRowCount: 個数だけを変える。0〜99の整数に直し、数で�
 test('loadPacking: 個数が無い古い行は1個として読む', () => {
   const raw = { options: [], lists: { e1: { startMs: EV.startMs, rows: [{ item: '水筒', minato: false, kanade: false }] } } };
   assert.equal(rowsFor(loadPacking(fakeStorage({ 'desk.packing': JSON.stringify(raw) })), 'e1')[0].count, 1);
+});
+
+test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェック済みの数', () => {
+  assert.deepEqual(summarizeRows([]), { total: 0, minato: 0, kanade: 0 });
+  const rows = [
+    { item: '水筒', count: 1, minato: true, kanade: false },
+    { item: '', count: 1, minato: true, kanade: true },
+    { item: 'タオル', count: 2, minato: true, kanade: true },
+  ];
+  assert.deepEqual(summarizeRows(rows), { total: 2, minato: 2, kanade: 1 });
 });

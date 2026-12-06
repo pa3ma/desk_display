@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jstDayStart, weekDays, eventsByDay } from '../src/core/week.js';
+import { jstDayStart, weekDays, eventsByDay, WINDOW_DAYS, monthLabelOf } from '../src/core/week.js';
 
 const at = (iso) => Date.parse(iso);
 const D = 86400000;
@@ -69,4 +69,20 @@ test('eventsByDay: 範囲外の予定は入らない。時刻付きは開始順�
   assert.deepEqual(ids(r[0].timed), ['a', 'b']);
   assert.equal(r.flatMap((d) => d.timed).some((e) => e.id === 'far' || e.id === 'past'), false);
   assert.equal(JSON.stringify(input), before);
+});
+
+test('WINDOW_DAYS は31日（中継が返す期間と同じ）', () => {
+  assert.equal(WINDOW_DAYS, 31);
+  const days = weekDays(DAY0, WINDOW_DAYS);
+  assert.equal(days.length, 31);
+  assert.equal(days[30].endMs - days[0].startMs, 31 * D);
+});
+
+test('monthLabelOf: 先頭の日と、月が替わる1日にだけ「n月」を返す（日本時間・年またぎ）', () => {
+  const days = weekDays(at('2026-12-20T14:00:00+09:00'), WINDOW_DAYS);
+  const labels = days.map((d, i) => monthLabelOf(d.startMs, i === 0));
+  assert.equal(labels[0], '12月');
+  assert.equal(labels[1], '');
+  assert.equal(labels[12], '1月'); // 2027-01-01
+  assert.equal(labels.filter((l) => l !== '').length, 2);
 });

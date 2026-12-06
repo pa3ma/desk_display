@@ -30,6 +30,7 @@ EVENTS = [
     {"id": "e2", "title": "部品の受け取り", "start": "2026-11-12T01:15:00.000Z", "end": "2026-11-12T01:30:00.000Z", "allDay": False},
     {"id": "e3", "title": "歯医者", "start": "2026-11-14T06:00:00.000Z", "end": "2026-11-14T07:00:00.000Z", "allDay": False},
     {"id": "e4", "title": "出張", "start": "2026-11-15T15:00:00.000Z", "end": "2026-11-16T15:00:00.000Z", "allDay": True},
+    {"id": "e5", "title": "遠征", "start": "2026-12-10T01:00:00.000Z", "end": "2026-12-10T03:00:00.000Z", "allDay": False},
 ]
 BATTERY_MOCK = """
 (() => {
@@ -238,7 +239,9 @@ def run_tabs_and_week(browser):
     check("タブ: 週間が選択状態", page.get_attribute("#tabs [data-tab=week]", "aria-current") == "page"
           and page.get_attribute("#tabs [data-tab=home]", "aria-current") is None)
     days = page.locator("#week-days > li")
-    check("週間: 7日分の列がある", days.count() == 7, str(days.count()))
+    check("週間: 1か月（31日）分の列がある", days.count() == 31, str(days.count()))
+    check("週間: 28日後の予定がその日に出る（1か月先まで見える）", "遠征" in days.nth(28).inner_text() and "遠征" not in days.nth(27).inner_text(), days.nth(28).inner_text())
+    check("週間: 先頭の日と月が替わる日に「n月」が出る", "11月" in days.nth(0).inner_text() and "12月" in days.nth(19).inner_text() and "月" not in days.nth(1).inner_text().replace("曜日", ""), days.nth(19).inner_text())
     check("週間: 今日の列に印と見出し", days.nth(0).get_attribute("data-today") == "true" and "木" in days.nth(0).inner_text())
     check("週間: 今日の予定が今日の列に出る", "設計レビュー" in days.nth(0).inner_text() and "10:15" in days.nth(0).inner_text())
     check("週間: 2日後の予定がその列に出る", "歯医者" in days.nth(2).inner_text() and "歯医者" not in days.nth(1).inner_text(), days.nth(2).inner_text())
@@ -337,13 +340,25 @@ def run_reminders(browser):
     page.context.close()
 
 
+def open_packing(page):
+    """持ち物の予定の表は閉じた状態で始まるので、すべて開く"""
+    for i in range(page.locator(".pack-toggle").count()):
+        toggle = page.locator(".pack-toggle").nth(i)
+        if toggle.get_attribute("aria-expanded") == "false":
+            toggle.click()
+
+
 # ------------------------------------------------------------------ 持ち物（予定ごとの確認表）
 def run_packing(browser):
     page, state, errors = new_page(browser, settings={}, events=EVENTS)
     open_app(page)
     go(page, "packing")
+    check("持ち物: 予定の表は閉じた状態で始まり、要約が出る", page.locator(".pack-toggle[aria-expanded=false]").count() == 5
+          and page.locator(".pack-table").count() == 0 and "未設定" in page.locator("#pack-events > section").nth(0).inner_text())
+    open_packing(page)
+    check("持ち物: 見出しをタップすると表が開く", page.locator(".pack-table").count() == 5)
     sections = page.locator("#pack-events > section")
-    check("持ち物: 次の予定ごとに表が出る", sections.count() == 4, str(sections.count()))
+    check("持ち物: 1か月先までの予定ごとに表が出る", sections.count() == 5, str(sections.count()))
     check("持ち物: 最初は行がない", sections.nth(0).locator("tbody tr").count() == 1 and "行を追加" in sections.nth(0).inner_text())
 
     page.fill("#pack-opt-form [name=name]", "   ")
@@ -361,6 +376,7 @@ def run_packing(browser):
     page.reload()
     page.wait_for_timeout(300)
     go(page, "packing")
+    open_packing(page)
     check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("select").input_value() == "水筒")
     check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=minato]").is_checked())
     check("持ち物: 別の予定の表には影響しない", page.locator("#pack-events > section").nth(1).locator("tbody tr").count() == 1
@@ -387,7 +403,12 @@ def run_packing(browser):
     page.reload()
     page.wait_for_timeout(300)
     go(page, "packing")
+    open_packing(page)
     check("持ち物: 個数は再読み込みしても残る", page.locator("#pack-events > section").nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
+    sections.nth(1).locator(".pack-toggle").click()
+    check("持ち物: もう一度タップすると閉じ、持ち物の件数とチェック数の要約が出る",
+          page.locator(".pack-table").count() == 4 and "1件" in sections.nth(1).inner_text() and "KND 0/1" in sections.nth(1).inner_text(),
+          sections.nth(1).inner_text())
     check("持ち物まわり: ページのエラーなし", not errors, "; ".join(errors))
     page.context.close()
 
