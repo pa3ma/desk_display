@@ -22,20 +22,30 @@ function unlocked() {
   return { n, log };
 }
 
-test('タイマーの終了音（作業・休憩）は約7秒続く', () => {
+test('タイマーの終了音（作業・休憩）は約10秒続く', () => {
   for (const kind of ['work_end', 'break_end']) {
     const { n, log } = unlocked();
     n.notify(kind);
     const end = Math.max(...log.stops);
-    assert.ok(end >= 6.8 && end <= 7.2, `${kind}: ${end}`);
+    assert.ok(end >= 9.8 && end <= 10.2, `${kind}: ${end}`);
     assert.ok(log.tones >= 14, `${kind}: ${log.tones} 音`);
   }
 });
 
-test('予定とリマインダーの音は短いまま（1秒以内）', () => {
+test('通知音は、離れた場所でも気付けるよう十分な音量（0.9以上）で鳴らす', () => {
+  for (const kind of ['work_end', 'break_end', 'event']) {
+    const { n, log } = unlocked();
+    n.notify(kind);
+    assert.ok(Math.min(...log.volumes) >= 0.9, `${kind}: ${Math.min(...log.volumes)}`);
+  }
+});
+
+test('予定とリマインダーの音も約10秒続く', () => {
   const { n, log } = unlocked();
   n.notify('event');
-  assert.ok(Math.max(...log.stops) <= 1);
+  const end = Math.max(...log.stops);
+  assert.ok(end >= 9.8 && end <= 10.2, `event: ${end}`);
+  assert.ok(log.tones >= 14, `event: ${log.tones} 音`);
 });
 
 test('silence: 鳴っている音を止める。止めた後も次の通知は鳴る', () => {

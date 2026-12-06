@@ -7,10 +7,12 @@ const PATTERNS = {
 };
 const TONE_SEC = 0.18;
 const TONE_TAIL_SEC = 0.02;
-// タイマーの終了音は、確実に気付けるよう、音型を繰り返して全体でこの長さにする
-const LONG_SEC = 7;
+// タイマーの終了音と予定・リマインダーの音は、確実に気付けるよう、音型を繰り返して全体でこの長さにする
+const LONG_SEC = 10;
 const LONG_REPEATS = 7;
-const LONG_KINDS = new Set(['work_end', 'break_end']);
+// 離れた場所でも気付けるよう、通知音の音量（正弦波の振幅。1.0 が上限）
+const ALARM_VOLUME = 0.95;
+const LONG_KINDS = new Set(['work_end', 'break_end', 'event']);
 
 // 鳴らす音の一覧 [周波数, 開始までの秒] を作る
 function schedule(kind) {
@@ -85,7 +87,7 @@ export function createNotifier({ audioContextFactory, flash, onStateChange = () 
         const output = ctx.createGain();
         output.connect(ctx.destination);
         playing = output;
-        for (const [freq, offset] of schedule(kind)) tone(freq, offset, 0.4, output);
+        for (const [freq, offset] of schedule(kind)) tone(freq, offset, ALARM_VOLUME, output);
       } catch { /* 音が出なくても色変化で通知済み */ }
     },
   };
