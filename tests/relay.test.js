@@ -52,12 +52,12 @@ test('トークンが違う・未設定・短い場合は unauthorized で、何
   assert.equal(fetches.length + calendarCalls.length, 0);
 });
 
-test('action なしは、今日0時（日本時間）から7日間の予定を返す', () => {
+test('action なしは、今日0時（日本時間）から31日間の予定を返す', () => {
   const mk = (id, title, s, e, allDay) => ({ getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => allDay });
   events = [mk('e1', '会議', NOW + 3600e3, NOW + 7200e3, false)];
   const out = call({ token: TOKEN });
   const start = Date.parse('2026-11-12T00:00:00+09:00');
-  assert.deepEqual(calendarCalls, [[start, start + 7 * 86400e3]]);
+  assert.deepEqual(calendarCalls, [[start, start + 31 * 86400e3]]);
   assert.deepEqual(out, [{ id: 'e1', title: '会議', start: new Date(NOW + 3600e3).toISOString(), end: new Date(NOW + 7200e3).toISOString(), allDay: false }]);
   assert.equal(fetches.length, 0);
 });

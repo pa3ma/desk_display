@@ -43,7 +43,7 @@
     </section>
   </main>
 
-  <!-- 週間カレンダー -->
+  <!-- 予定（今日から1か月を日ごとに縦に並べる） -->
   <main id="screen-week" class="screen">
     <ol class="week-days" id="week-days"></ol>
     <p class="message" id="week-message"></p>
@@ -54,7 +54,7 @@
   <main id="screen-packing" class="screen">
     <div class="packing-inner">
       <h1>持ち物</h1>
-      <p class="help">次の7日間の予定ごとに持ち物を入れます。もちものは選択肢から選びます。3710・KNDは、持ったらチェックします。</p>
+      <p class="help">次の1か月の予定ごとに持ち物を入れます。予定をタップすると表が開きます。もちものは選択肢から選び、3710・KNDは持ったらチェックします。</p>
       <p class="message" id="pack-message"></p>
       <div id="pack-events"></div>
 
@@ -188,7 +188,7 @@
 
   <nav id="tabs" aria-label="画面の切り替え">
     <a href="#home" data-tab="home">ホーム</a>
-    <a href="#week" data-tab="week">週間</a>
+    <a href="#week" data-tab="week">予定</a>
     <a href="#packing" data-tab="packing">持ち物</a>
     <a href="#weather" data-tab="weather">天気</a>
     <a href="#settings" data-tab="settings">設定</a>
