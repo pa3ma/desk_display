@@ -5,7 +5,7 @@
 // 変更の関数はどれも新しいオブジェクトを返し、受け取った値は変えない。
 const KEY = 'desk.packing';
 export const MAX_OPTIONS = 40;
-export const MAX_ROWS = 15;
+export const MAX_ROWS = 30;
 export const ITEM_MAX = 20;
 export const COUNT_MAX = 99;
 export const PACKAGE_NAMES = Object.freeze(['通常練習', '練習試合', '大会']);
