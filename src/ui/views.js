@@ -9,7 +9,7 @@ import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
-import { rowsFor, COUNT_MAX } from '../core/packing.js';
+import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions } from '../core/packing.js';
 
 // もちものの選択肢の末尾にある「追加」。名前にはなり得ない値にしておく
 export const ADD_CHOICE = '\u0001';
@@ -212,10 +212,16 @@ function packingRow(root, event, row, index, options, adding) {
   const blank = make(root, 'option', '', '選んでください');
   blank.value = '';
   select.append(blank);
-  for (const name of names) {
-    const option = make(root, 'option', '', name);
-    option.value = name;
-    select.append(option);
+  // 中分類（「着替え:」など）ごとにまとめて並べる
+  for (const { group, items } of groupOptions(names)) {
+    const optgroup = make(root, 'optgroup');
+    optgroup.label = group;
+    for (const name of items) {
+      const option = make(root, 'option', '', name.includes(':') ? name.slice(name.indexOf(':') + 1) : name);
+      option.value = name;
+      optgroup.append(option);
+    }
+    select.append(optgroup);
   }
   const add = make(root, 'option', '', '＋ 新しい持ち物を追加…');
   add.value = ADD_CHOICE;
@@ -285,7 +291,31 @@ function packingCheck(root, eventId, index, who, label, checked) {
   return td;
 }
 
-function packingEvent(root, event, options, adding) {
+// 予定ごとのパッケージ操作: 大分類を選んで、表に適用する／いまの表を保存する
+function packingPackageBar(root, event, packages, notice) {
+  const bar = make(root, 'div', 'pack-package');
+  const select = make(root, 'select');
+  select.dataset.packageFor = event.id;
+  select.setAttribute('aria-label', 'パッケージの大分類');
+  for (const name of PACKAGE_NAMES) {
+    const option = make(root, 'option', '', `${name}（${packages[name].length}件）`);
+    option.value = name;
+    select.append(option);
+  }
+  const apply = make(root, 'button', '', 'パッケージを適用');
+  apply.type = 'button';
+  apply.dataset.action = 'apply-package';
+  apply.dataset.event = event.id;
+  const save = make(root, 'button', '', '今の表を保存');
+  save.type = 'button';
+  save.dataset.action = 'save-package';
+  save.dataset.event = event.id;
+  bar.append(select, apply, save);
+  if (notice) bar.append(make(root, 'p', notice.error ? 'error' : 'pack-notice', notice.text));
+  return bar;
+}
+
+function packingEvent(root, event, options, adding, packages, notice) {
   const section = make(root, 'section', 'pack-event');
   const head = make(root, 'h2', 'pack-head');
   head.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
@@ -310,17 +340,40 @@ function packingEvent(root, event, options, adding) {
   add.type = 'button';
   add.dataset.action = 'add-row';
   add.dataset.event = event.id;
-  section.append(head, table, add);
+  section.append(head, packingPackageBar(root, event, packages, notice?.eventId === event.id ? notice : null), table, add);
   return section;
 }
 
 // adding: 行の中で新しい持ち物を書いている途中の行 { eventId, index, value?, error? }、または null
-export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null }) {
+// notice: パッケージ操作の結果 { eventId, text, error? }、または null
+export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {} }) {
   const model = packingModel(packing, nowMs, calendar, settings);
   setText(byId(root, 'pack-message'), model.message);
   const list = byId(root, 'pack-events');
-  setChildren(list, JSON.stringify({ model, adding }), () =>
-    model.events.map((event) => packingEvent(root, event, model.options, adding)));
+  setChildren(list, JSON.stringify({ model, adding, notice, packages: packing.packages }), () =>
+    model.events.map((event) => {
+      const section = packingEvent(root, event, model.options, adding, packing.packages, notice);
+      const chosen = section.querySelector('[data-package-for]');
+      if (chosen && PACKAGE_NAMES.includes(selected[event.id])) chosen.value = selected[event.id];
+      return section;
+    }));
+
+  setChildren(byId(root, 'pack-packages'), JSON.stringify(packing.packages), () =>
+    PACKAGE_NAMES.map((name) => {
+      const li = make(root, 'li');
+      li.append(make(root, 'strong', '', name));
+      const items = packing.packages[name];
+      if (items.length === 0) {
+        li.append(make(root, 'span', 'pack-empty', 'まだ空です。予定の表を整えて「今の表を保存」で作ります'));
+        return li;
+      }
+      const counts = new Map(items.map((e) => [e.item, e.count]));
+      for (const { group, items: names } of groupOptions(items.map((e) => e.item))) {
+        const text = names.map((n) => `${n.includes(':') ? n.slice(n.indexOf(':') + 1) : n}×${counts.get(n)}`).join('、');
+        li.append(make(root, 'span', 'pack-group', `${group}: ${text}`));
+      }
+      return li;
+    }));
 
   const chips = byId(root, 'pack-options');
   setChildren(chips, JSON.stringify(packing.options), () => {

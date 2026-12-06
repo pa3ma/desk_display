@@ -355,19 +355,19 @@ def run_packing(browser):
     check("持ち物: 追加後は入力欄が空に戻る", page.input_value("#pack-opt-form [name=name]") == "")
 
     sections.nth(0).locator("button.pack-add").click()
-    check("持ち物: 行を追加すると1行増える", sections.nth(0).locator("tbody tr").count() == 1 and sections.nth(0).locator("select").count() == 1)
-    sections.nth(0).locator("select").select_option("水筒")
+    check("持ち物: 行を追加すると1行増える", sections.nth(0).locator("tbody tr").count() == 1 and sections.nth(0).locator("tbody select").count() == 1)
+    sections.nth(0).locator("tbody select").select_option("水筒")
     sections.nth(0).locator("input[data-field=minato]").check()
     page.reload()
     page.wait_for_timeout(300)
     go(page, "packing")
-    check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("select").input_value() == "水筒")
+    check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("tbody select").input_value() == "水筒")
     check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=minato]").is_checked())
     check("持ち物: 別の予定の表には影響しない", page.locator("#pack-events > section").nth(1).locator("tbody tr").count() == 1
           and "行を追加" in page.locator("#pack-events > section").nth(1).inner_text())
 
     page.locator("#pack-events > section").nth(1).locator("button.pack-add").click()
-    row_select = page.locator("#pack-events > section").nth(1).locator("select")
+    row_select = page.locator("#pack-events > section").nth(1).locator("tbody select")
     row_select.select_option(label="＋ 新しい持ち物を追加…")
     check("持ち物: 行の中で「追加」を選ぶと名前の入力欄が出る", page.locator("#pack-events > section").nth(1).locator("input[name=name]").count() == 1)
     page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("   ")
@@ -375,8 +375,8 @@ def run_packing(browser):
     check("持ち物: 行の中の追加も空はエラー", page.locator("#pack-events > section").nth(1).locator("p.error").count() == 1)
     page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("傘")
     page.locator("#pack-events > section").nth(1).locator("form.pack-new button[type=submit]").click()
-    check("持ち物: 行の中で足した持ち物は選択肢に入り、その行に入る", "傘" in page.inner_text("#pack-options") and page.locator("#pack-events > section").nth(1).locator("select").input_value() == "傘")
-    page.locator("#pack-events > section").nth(1).locator("select").select_option("水筒")
+    check("持ち物: 行の中で足した持ち物は選択肢に入り、その行に入る", "傘" in page.inner_text("#pack-options") and page.locator("#pack-events > section").nth(1).locator("tbody select").input_value() == "傘")
+    page.locator("#pack-events > section").nth(1).locator("tbody select").select_option("水筒")
     page.locator("#pack-events > section").nth(0).locator("button.pack-remove").click()
     check("持ち物: 行を削除すると表から消える", "行を追加" in page.locator("#pack-events > section").nth(0).inner_text())
     page.locator("#pack-options li", has_text="水筒").locator("button[data-action=remove-option]").click()
@@ -389,6 +389,47 @@ def run_packing(browser):
     go(page, "packing")
     check("持ち物: 個数は再読み込みしても残る", page.locator("#pack-events > section").nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
     check("持ち物まわり: ページのエラーなし", not errors, "; ".join(errors))
+    page.context.close()
+
+
+# ------------------------------------------------------------------ 持ち物のパッケージ（大分類）
+def run_packing_packages(browser):
+    page, state, errors = new_page(browser, settings={}, events=EVENTS)
+    open_app(page)
+    go(page, "packing")
+    sections = page.locator("#pack-events > section")
+    check("パッケージ: 初めは3つとも空", page.locator("#pack-packages li").count() == 3 and page.locator("#pack-packages .pack-empty").count() == 3)
+
+    sections.nth(0).locator("button.pack-add").click()
+    check("パッケージ: 行の選択肢に中分類（着替え・ユニフォーム）が出る", sections.nth(0).locator("optgroup[label=着替え]").count() == 1 and sections.nth(0).locator("optgroup[label=ユニフォーム]").count() == 1)
+    sections.nth(0).locator("tbody select").select_option("塩タブ")
+    sections.nth(0).locator("input[data-field=count]").fill("5")
+    sections.nth(0).locator("input[data-field=count]").press("Enter")
+    sections.nth(0).locator("button.pack-add").click()
+    sections.nth(0).locator("tbody tr").nth(1).locator("select").select_option("着替え:上")
+
+    sections.nth(0).locator("button.pack-add").click()
+    sections.nth(0).locator("[data-package-for]").select_option("大会")
+    sections.nth(0).locator("button[data-action=save-package]").click()
+    check("パッケージ: 選んだ行だけが保存される（未選択の行は除く）", "大会のパッケージに2件を保存しました" in sections.nth(0).inner_text())
+    check("パッケージ: 一覧に中分類つきで出る", "塩タブ×5" in page.inner_text("#pack-packages") and "着替え: 上×1" in page.inner_text("#pack-packages"))
+
+    sections.nth(1).locator("[data-package-for]").select_option("大会")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 別の予定に適用すると持ち物が一括で入る", sections.nth(1).locator("tbody tr").count() == 2 and "2件追加しました" in sections.nth(1).inner_text())
+    check("パッケージ: 個数も一緒に入る", sections.nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
+    check("パッケージ: 適用先の選択（大会）が再描画後も残る", sections.nth(1).locator("[data-package-for]").input_value() == "大会")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 2回目は重ねて入れない", sections.nth(1).locator("tbody tr").count() == 2 and "すべて入っています" in sections.nth(1).inner_text())
+    sections.nth(1).locator("[data-package-for]").select_option("練習試合")
+    sections.nth(1).locator("button[data-action=apply-package]").click()
+    check("パッケージ: 空のパッケージはエラーを出す", "まだ空です" in sections.nth(1).inner_text())
+
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    check("パッケージ: 再読み込みしても残る", "塩タブ×5" in page.inner_text("#pack-packages"))
+    check("パッケージまわり: ページのエラーなし", not errors, "; ".join(errors))
     page.context.close()
 
 
@@ -609,7 +650,8 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_first_use, run_tabs_and_week, run_notifications, run_reminders,
-                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing):
+                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
+                             run_packing_packages):
                 scenario(browser)
             browser.close()
     finally:
