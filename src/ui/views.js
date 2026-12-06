@@ -187,7 +187,7 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
 }
 
 // ---------- 持ち物 ----------
-// 予定ごとの表: もちもの（選択肢から選ぶ）、みなと・かなで（チェック）
+// 予定ごとの表: もちもの（選択肢から選ぶ）、3710・KND（チェック）
 function packingModel(packing, nowMs, calendar, settings) {
   const message = calendarMessage(settings, calendar);
   if (message !== '') return { message, events: [], options: packing.options };
@@ -244,8 +244,8 @@ function packingRow(root, event, row, index, options, adding) {
   count.setAttribute('aria-label', '個数');
   countCell.append(count);
 
-  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'minato', 'みなと', row.minato));
-  tr.append(packingCheck(root, event.id, index, 'kanade', 'かなで', row.kanade));
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'minato', '3710', row.minato));
+  tr.append(packingCheck(root, event.id, index, 'kanade', 'KND', row.kanade));
   return tr;
 }
 
@@ -293,7 +293,7 @@ function packingEvent(root, event, options, adding) {
   const table = make(root, 'table', 'pack-table');
   const thead = make(root, 'thead');
   const headRow = make(root, 'tr');
-  for (const label of ['もちもの', '個数', 'みなと', 'かなで']) headRow.append(make(root, 'th', '', label));
+  for (const label of ['もちもの', '個数', '3710', 'KND']) headRow.append(make(root, 'th', '', label));
   thead.append(headRow);
   const tbody = make(root, 'tbody');
   if (event.rows.length === 0) {
