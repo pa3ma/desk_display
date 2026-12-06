@@ -220,3 +220,7 @@ test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェッ�
   ];
   assert.deepEqual(summarizeRows(rows), { total: 2, minato: 2, kanade: 1 });
 });
+
+test('1つの予定に入れられる行は30行まで（パッケージも同じ）', () => {
+  assert.equal(MAX_ROWS, 30);
+});
