@@ -39,7 +39,7 @@ def main() -> int:
                           for (const el of document.querySelectorAll('main *, #sound-hint, #tabs *')) {
                             const r = el.getBoundingClientRect();
                             if (r.width === 0 || r.height === 0) continue;
-                            if (el.closest('#screen-settings, #screen-packing')) continue;  // 設定と持ち物は縦にスクロールする画面
+                            if (el.closest('#screen-settings, #screen-packing, #screen-week')) continue;  // 設定・持ち物・予定は縦にスクロールする画面
                             if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) {
                               bad.push(el.id || el.className || el.tagName);
                             }

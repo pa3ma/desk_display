@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   emptyPacking, loadPacking, savePacking, addOption, removeOption, rowsFor, addRow, setRowItem,
   setRowCheck, setRowCount, removeRow, prunePacking, addOptionToRow, MAX_OPTIONS, MAX_ROWS, ITEM_MAX,
-  DEFAULT_OPTIONS, PACKAGE_NAMES, savePackage, applyPackage, groupOptions,
+  DEFAULT_OPTIONS, PACKAGE_NAMES, savePackage, applyPackage, groupOptions, summarizeRows,
 } from '../src/core/packing.js';
 import { fakeStorage } from './helpers.js';
 
@@ -209,4 +209,14 @@ test('groupOptions: 「:」の前を中分類にして、最初に出た順に�
     { group: 'ユニフォーム', items: ['ユニフォーム:上下'] },
     { group: 'その他', items: ['塩タブ', '水筒'] },
   ]);
+});
+
+test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェック済みの数', () => {
+  assert.deepEqual(summarizeRows([]), { total: 0, minato: 0, kanade: 0 });
+  const rows = [
+    { item: '水筒', count: 1, minato: true, kanade: false },
+    { item: '', count: 1, minato: true, kanade: true },
+    { item: 'タオル', count: 2, minato: true, kanade: true },
+  ];
+  assert.deepEqual(summarizeRows(rows), { total: 2, minato: 2, kanade: 1 });
 });

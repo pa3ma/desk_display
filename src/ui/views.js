@@ -7,16 +7,15 @@ import {
 import { weatherLabel, nextHours, rainNotice } from '../services/weather.js';
 import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
-import { weekDays, eventsByDay, jstDayStart } from '../core/week.js';
+import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
-import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions } from '../core/packing.js';
+import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions, summarizeRows } from '../core/packing.js';
 
 // もちものの選択肢の末尾にある「追加」。名前にはなり得ない値にしておく
 export const ADD_CHOICE = '\u0001';
 
 const BAR_COUNT = 20;
-const WEEK_MAX_ROWS = 6;
-const PACKING_MAX_EVENTS = 20;
+const PACKING_MAX_EVENTS = 100;
 const WEEKDAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
 
 const byId = (root, id) => root.getElementById(id);
@@ -128,7 +127,7 @@ export function renderHome(root, state) {
     li.append(make(root, 'span', 'e-time', time), make(root, 'span', 'e-title', title));
     return li;
   }));
-  setText(byId(root, 'c-message'), events.length === 0 ? 'このあと7日間の予定はありません' : '');
+  setText(byId(root, 'c-message'), events.length === 0 ? 'このあとの予定はありません' : '');
   setText(byId(root, 'c-status'), statusLine(calendar));
 }
 
@@ -155,19 +154,17 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
   setText(byId(root, 'week-message'), message);
   setText(byId(root, 'week-status'), calendar.data ? statusLine(calendar) : '');
 
-  const days = weekDays(nowMs);
+  // 1か月分を日ごとに縦に並べる（画面は縦にスクロールする）
+  const days = weekDays(nowMs, WINDOW_DAYS);
   const buckets = eventsByDay(calendar.data ?? [], days);
   const today = jstDayStart(nowMs);
-  const model = days.map((day, i) => {
-    const rows = dayRows(buckets[i], reminders, day);
-    return {
-      head: formatWeekHead(day.startMs),
-      label: `${WEEKDAY_NAMES[new Date(day.startMs + 9 * 3600e3).getUTCDay()]}曜日`,
-      today: day.startMs === today,
-      rows: rows.slice(0, rows.length > WEEK_MAX_ROWS ? WEEK_MAX_ROWS - 1 : WEEK_MAX_ROWS),
-      more: rows.length > WEEK_MAX_ROWS ? rows.length - (WEEK_MAX_ROWS - 1) : 0,
-    };
-  });
+  const model = days.map((day, i) => ({
+    head: formatWeekHead(day.startMs),
+    month: monthLabelOf(day.startMs, i === 0),
+    label: `${WEEKDAY_NAMES[new Date(day.startMs + 9 * 3600e3).getUTCDay()]}曜日`,
+    today: day.startMs === today,
+    rows: dayRows(buckets[i], reminders, day),
+  }));
 
   setChildren(byId(root, 'week-days'), JSON.stringify(model), () => model.map((day) => {
     const li = make(root, 'li');
@@ -180,7 +177,7 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
       item.append(row.title);
       items.append(item);
     }
-    if (day.more > 0) items.append(make(root, 'li', 'wd-more', `ほか ${day.more} 件`));
+    if (day.month !== '') li.append(make(root, 'p', 'wd-month', day.month));
     li.append(make(root, 'p', 'wd-head', day.head), items);
     return li;
   }));
@@ -191,10 +188,13 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
 function packingModel(packing, nowMs, calendar, settings) {
   const message = calendarMessage(settings, calendar);
   if (message !== '') return { message, events: [], options: packing.options };
-  const events = upcomingEvents(calendar.data, nowMs, PACKING_MAX_EVENTS).map((e) => ({
-    id: e.id, time: formatEventTime(e, nowMs), title: e.title, rows: rowsFor(packing, e.id),
-  }));
-  return { message: events.length === 0 ? 'このあと7日間の予定はありません' : '', events, options: packing.options };
+  // 1か月分を日付順に（終日の予定も日付どおりの位置に）
+  const events = calendar.data
+    .filter((e) => e.endMs > nowMs)
+    .sort((a, b) => a.startMs - b.startMs)
+    .slice(0, PACKING_MAX_EVENTS)
+    .map((e) => ({ id: e.id, time: formatEventTime(e, nowMs), title: e.title, rows: rowsFor(packing, e.id) }));
+  return { message: events.length === 0 ? 'このあとの予定はありません' : '', events, options: packing.options };
 }
 
 function packingRow(root, event, row, index, options, adding) {
@@ -315,10 +315,25 @@ function packingPackageBar(root, event, packages, notice) {
   return bar;
 }
 
-function packingEvent(root, event, options, adding, packages, notice) {
+// 見出しは開閉ボタン。閉じているときは要約（件数と、3710・KND のチェック済み数）だけを出す
+function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   const section = make(root, 'section', 'pack-event');
   const head = make(root, 'h2', 'pack-head');
-  head.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
+  const toggle = make(root, 'button', 'pack-toggle');
+  toggle.type = 'button';
+  toggle.dataset.action = 'toggle-event';
+  toggle.dataset.event = event.id;
+  toggle.setAttribute('aria-expanded', String(isOpen));
+  const sum = summarizeRows(event.rows);
+  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.minato}/${sum.total}　KND ${sum.kanade}/${sum.total}`;
+  const line = make(root, 'span', 'pack-line');
+  line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
+  toggle.append(line, make(root, 'span', 'pack-sum', summary), make(root, 'span', 'pack-caret', isOpen ? '▾' : '▸'));
+  head.append(toggle);
+  if (!isOpen) {
+    section.append(head);
+    return section;
+  }
 
   const table = make(root, 'table', 'pack-table');
   const thead = make(root, 'thead');
@@ -346,13 +361,13 @@ function packingEvent(root, event, options, adding, packages, notice) {
 
 // adding: 行の中で新しい持ち物を書いている途中の行 { eventId, index, value?, error? }、または null
 // notice: パッケージ操作の結果 { eventId, text, error? }、または null
-export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {} }) {
+export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {}, open = new Set() }) {
   const model = packingModel(packing, nowMs, calendar, settings);
   setText(byId(root, 'pack-message'), model.message);
   const list = byId(root, 'pack-events');
-  setChildren(list, JSON.stringify({ model, adding, notice, packages: packing.packages }), () =>
+  setChildren(list, JSON.stringify({ model, adding, notice, packages: packing.packages, open: [...open] }), () =>
     model.events.map((event) => {
-      const section = packingEvent(root, event, model.options, adding, packing.packages, notice);
+      const section = packingEvent(root, event, model.options, adding, packing.packages, notice, open.has(event.id));
       const chosen = section.querySelector('[data-package-for]');
       if (chosen && PACKAGE_NAMES.includes(selected[event.id])) chosen.value = selected[event.id];
       return section;
