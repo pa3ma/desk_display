@@ -6,7 +6,7 @@ import { validateReminder, loadReminders, saveReminders, dueReminders, reminderK
 import { jstDayStart } from './core/week.js';
 import {
   loadPacking, savePacking, addOption, addOptionToRow, removeOption, addRow, setRowItem, setRowCheck, setRowCount,
-  removeRow, prunePacking,
+  removeRow, prunePacking, savePackage, applyPackage, rowsFor,
 } from './core/packing.js';
 import { isNight } from './core/night.js';
 import { plugDecision, loadPowerState, savePowerState, powerTrusted } from './core/power.js';
@@ -140,11 +140,15 @@ let notified = loadNotified(storage, now());
 let packing = prunePacking(loadPacking(storage), now());
 // 行の中で新しい持ち物を書いている途中の行（保存はしない）
 let packingAdding = null;
+// パッケージ操作の結果の表示と、予定ごとに選んでいる大分類（保存はしない）
+let packageNotice = null;
+const packageSelected = {};
 // 開いている予定の表（保存はしない。再読み込みすると閉じる）
 const packingOpen = new Set();
 
 // 持ち物の変更を保存して画面に反映する。保存できなければ変えない
-function commitPacking(next) {
+function commitPacking(next, keepNotice = false) {
+  if (!keepNotice) packageNotice = null;
   const pruned = prunePacking(next, now());
   if (!savePacking(storage, pruned).ok) return;
   packing = pruned;
@@ -406,6 +410,10 @@ document.getElementById('rem-list').addEventListener('click', (event) => {
 const packingScreen = document.getElementById('screen-packing');
 packingScreen.addEventListener('change', (event) => {
   const el = event.target;
+  if (el.dataset.packageFor) {
+    packageSelected[el.dataset.packageFor] = el.value;
+    return;
+  }
   const eventId = el.dataset.event;
   if (!eventId) return;
   const index = Number(el.dataset.index);
@@ -441,6 +449,32 @@ packingScreen.addEventListener('click', (event) => {
     if (packingOpen.has(eventId)) packingOpen.delete(eventId);
     else packingOpen.add(eventId);
     frame();
+    return;
+  }
+  if (action === 'apply-package' || action === 'save-package') {
+    const name = button.closest('.pack-package').querySelector('select').value;
+    packageSelected[eventId] = name;
+    const target = calendarSource.current().data?.find((e) => e.id === eventId);
+    if (!target) return;
+    if (action === 'apply-package') {
+      const result = applyPackage(packing, { id: target.id, startMs: target.startMs }, name);
+      packageNotice = {
+        eventId,
+        error: !result.ok,
+        text: !result.ok ? result.error : result.added > 0 ? `${name}の持ち物を${result.added}件追加しました` : '追加する持ち物はありません（すべて入っています）',
+      };
+      if (result.ok && result.added > 0) commitPacking(result.data, true);
+      else frame();
+    } else {
+      const result = savePackage(packing, name, rowsFor(packing, eventId));
+      packageNotice = {
+        eventId,
+        error: !result.ok,
+        text: result.ok ? `${name}のパッケージに${result.data.packages[name].length}件を保存しました` : result.error,
+      };
+      if (result.ok) commitPacking(result.data, true);
+      else frame();
+    }
     return;
   }
   if (action === 'add-row') {
@@ -562,7 +596,7 @@ function frame() {
   } else if (screen === 'week') {
     guarded(() => renderWeek(document, { nowMs, calendar, reminders, settings }));
   } else if (screen === 'packing') {
-    guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding, open: packingOpen }));
+    guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding, notice: packageNotice, selected: packageSelected, open: packingOpen }));
   } else if (screen === 'weather') {
     guarded(() => renderWeather(document, { nowMs, weather: weatherSource.current(), settings }));
   } else if (screen === 'timer') {

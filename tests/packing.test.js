@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   emptyPacking, loadPacking, savePacking, addOption, removeOption, rowsFor, addRow, setRowItem,
   setRowCheck, setRowCount, removeRow, prunePacking, addOptionToRow, MAX_OPTIONS, MAX_ROWS, ITEM_MAX,
-  DEFAULT_OPTIONS, summarizeRows,
+  DEFAULT_OPTIONS, PACKAGE_NAMES, savePackage, applyPackage, groupOptions, summarizeRows,
 } from '../src/core/packing.js';
 import { fakeStorage } from './helpers.js';
 
@@ -11,7 +11,7 @@ const at = (iso) => Date.parse(iso);
 const EV = { id: 'e1', startMs: at('2026-12-07T09:00:00+09:00') };
 
 test('loadPacking: 初めて開いたときは持ち物の初期リストを入れる', () => {
-  assert.deepEqual(loadPacking(fakeStorage()), { options: DEFAULT_OPTIONS, lists: {} });
+  assert.deepEqual(loadPacking(fakeStorage()), { options: DEFAULT_OPTIONS, lists: {}, packages: emptyPacking().packages });
   assert.ok(DEFAULT_OPTIONS.includes('塩タブ') && DEFAULT_OPTIONS.includes('ユニフォーム:はちまき'));
   assert.ok(DEFAULT_OPTIONS.includes('保冷バッグ') && DEFAULT_OPTIONS.includes('シューズ'));
   assert.ok(DEFAULT_OPTIONS.length <= MAX_OPTIONS);
@@ -148,6 +148,67 @@ test('setRowCount: 個数だけを変える。0〜99の整数に直し、数で�
 test('loadPacking: 個数が無い古い行は1個として読む', () => {
   const raw = { options: [], lists: { e1: { startMs: EV.startMs, rows: [{ item: '水筒', minato: false, kanade: false }] } } };
   assert.equal(rowsFor(loadPacking(fakeStorage({ 'desk.packing': JSON.stringify(raw) })), 'e1')[0].count, 1);
+});
+
+test('パッケージの大分類は通常練習・練習試合・大会で、初めは空', () => {
+  assert.deepEqual(PACKAGE_NAMES, ['通常練習', '練習試合', '大会']);
+  assert.deepEqual(emptyPacking().packages, { 通常練習: [], 練習試合: [], 大会: [] });
+});
+
+test('loadPacking: パッケージが無い古い保存データでも空のパッケージで読める。壊れた中身は捨てる', () => {
+  assert.deepEqual(loadPacking(fakeStorage({ 'desk.packing': JSON.stringify({ options: [], lists: {} }) })).packages, emptyPacking().packages);
+  const raw = { options: [], lists: {}, packages: { 大会: [{ item: '水筒', count: 2 }, { item: '水筒', count: 3 }, { item: '', count: 1 }, 5], 謎: [{ item: 'x', count: 1 }] } };
+  const data = loadPacking(fakeStorage({ 'desk.packing': JSON.stringify(raw) }));
+  assert.deepEqual(data.packages.大会, [{ item: '水筒', count: 2 }]);
+  assert.equal(data.packages.謎, undefined);
+});
+
+test('savePackage: 表の中の選んだ行だけを、個数つきでパッケージに保存する（上書き）', () => {
+  let data = addRow(addRow(addRow(emptyPacking(), EV).data, EV).data, EV).data;
+  data = setRowCount(setRowItem(data, EV.id, 0, '塩タブ'), EV.id, 0, 5);
+  data = setRowItem(data, EV.id, 1, '水筒');
+  const saved = savePackage(data, '大会', rowsFor(data, EV.id));
+  assert.equal(saved.ok, true);
+  assert.deepEqual(saved.data.packages.大会, [{ item: '塩タブ', count: 5 }, { item: '水筒', count: 1 }]);
+  assert.deepEqual(saved.data.packages.通常練習, []);
+  assert.equal(savePackage(data, '謎', rowsFor(data, EV.id)).ok, false);
+  assert.equal(savePackage(emptyPacking(), '大会', []).ok, false);
+});
+
+test('applyPackage: パッケージの持ち物を予定の表に足す。すでにある持ち物は足さない。チェックは外れた状態', () => {
+  let data = addRow(emptyPacking(), EV).data;
+  data = setRowItem(data, EV.id, 0, '水筒');
+  data = savePackage({ ...data, packages: { ...data.packages } }, '大会', [
+    { item: '塩タブ', count: 5 }, { item: '水筒', count: 1 }, { item: 'タオル', count: 2 },
+  ]).data;
+  const r = applyPackage(data, EV, '大会');
+  assert.equal(r.ok, true);
+  assert.equal(r.added, 2);
+  assert.deepEqual(rowsFor(r.data, EV.id), [
+    { item: '水筒', count: 1, minato: false, kanade: false },
+    { item: '塩タブ', count: 5, minato: false, kanade: false },
+    { item: 'タオル', count: 2, minato: false, kanade: false },
+  ]);
+  assert.equal(applyPackage(r.data, EV, '大会').added, 0);
+  assert.equal(applyPackage(data, EV, '通常練習').ok, false);
+});
+
+test('applyPackage: 最大行数を超える分は足さず、足せた数を返す', () => {
+  const items = Array.from({ length: MAX_ROWS + 3 }, (_, i) => ({ item: `品${i}`, count: 1 }));
+  const data = { ...emptyPacking(), packages: { ...emptyPacking().packages, 大会: items } };
+  const r = applyPackage(data, EV, '大会');
+  assert.equal(r.ok, true);
+  assert.equal(r.added, MAX_ROWS);
+  assert.equal(rowsFor(r.data, EV.id).length, MAX_ROWS);
+});
+
+test('groupOptions: 「:」の前を中分類にして、最初に出た順に並べる。無いものは「その他」', () => {
+  const g = groupOptions(['塩タブ', '着替え:上', 'ユニフォーム:上下', '着替え:下', '水筒']);
+  assert.deepEqual(g, [
+    { group: '着替え', items: ['着替え:上', '着替え:下'] },
+    { group: 'ユニフォーム', items: ['ユニフォーム:上下'] },
+    { group: 'その他', items: ['塩タブ', '水筒'] },
+  ]);
 });
 
 test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェック済みの数', () => {
