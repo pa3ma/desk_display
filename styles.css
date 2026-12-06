@@ -43,6 +43,7 @@ body[data-screen="home"] #screen-home { display: grid; }
 body[data-screen="week"] #screen-week { display: flex; }
 body[data-screen="weather"] #screen-weather { display: flex; }
 body[data-screen="timer"] #screen-timer { display: flex; }
+body[data-screen="packing"] #screen-packing { display: block; overflow-y: auto; }
 body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto; }
 
 .message { font-size: 3vmin; }
@@ -51,7 +52,7 @@ body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto
 
 /* ---------- 下端のタブ ---------- */
 #tabs {
-  flex: none; display: grid; grid-template-columns: repeat(4, 1fr);
+  flex: none; display: grid; grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--line); background: rgba(0, 0, 0, 0.18);
 }
 #tabs a {
@@ -251,3 +252,33 @@ body.dim #dim { opacity: var(--dim-level); pointer-events: auto; }
   .remaining { font-size: 34vmin; }
   .bar-large { height: 12vmin; }
 }
+
+/* ---------- 持ち物（予定ごとの確認表） ---------- */
+.packing-inner { max-width: 62em; margin: 0 auto; padding-bottom: 6vmin; user-select: text; }
+#screen-packing h1 { font-size: 5vmin; font-weight: 500; margin-bottom: 1vmin; }
+#screen-packing h2 { font-size: 3.6vmin; font-weight: 500; margin: 2vmin 0 1vmin; }
+.pack-event { margin-top: 3vmin; padding-top: 2vmin; border-top: 1px solid var(--line); }
+.pack-head { display: flex; gap: 3vmin; align-items: baseline; font-size: 3.4vmin; }
+.pack-head .e-time { color: var(--amber); }
+.pack-table { width: 100%; border-collapse: collapse; margin-top: 1.2vmin; font-size: 3vmin; }
+.pack-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 2.6vmin; padding: 0.8vmin 1vmin; border-bottom: 1px solid var(--faint); }
+.pack-table td { padding: 0.6vmin 1vmin; border-bottom: 1px solid var(--faint); }
+.pack-table th:nth-child(n+2), .pack-check-cell { width: 14vmin; text-align: center; }
+.pack-table select { width: calc(100% - 9vmin); min-height: 64px; font-size: 3vmin; color: var(--paper); background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); border-radius: 0.8vmin; padding: 0 1.4vmin; font-family: inherit; }
+.pack-table select option { color: #111; }
+.pack-table input[type="checkbox"] { width: 5vmin; height: 5vmin; min-height: 0; margin: 0; }
+.pack-remove { min-height: 64px; min-width: 0; width: 7vmin; margin-left: 1vmin; padding: 0; font-size: 3.4vmin; background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.pack-add { margin-top: 1.4vmin; min-height: 64px; min-width: 0; font-size: 2.8vmin; padding: 1vmin 3vmin; }
+.pack-empty { color: var(--muted); font-size: 2.6vmin; text-align: center; padding: 1.4vmin; }
+.pack-options { margin-top: 5vmin; padding-top: 2vmin; border-top: 1px solid var(--line); }
+.pack-chips { display: flex; flex-wrap: wrap; gap: 1.2vmin; margin-bottom: 2vmin; }
+.pack-chips li { display: flex; align-items: center; gap: 1.4vmin; padding: 0.4vmin 1.4vmin 0.4vmin 2vmin; border: 1px solid var(--line); border-radius: 999px; font-size: 3vmin; }
+.pack-chips li .pack-empty { padding: 0; border: 0; }
+.pack-chips button { min-height: 56px; min-width: 0; font-size: 2.4vmin; padding: 0.8vmin 2vmin; }
+.pack-options form { max-width: 48em; }
+.pack-new { display: flex; flex-wrap: wrap; gap: 1vmin; margin-top: 1vmin; }
+.pack-new input { flex: 1 1 24vmin; min-height: 64px; font-size: 3vmin; }
+.pack-new button { min-height: 64px; min-width: 0; font-size: 2.8vmin; padding: 1vmin 2.4vmin; }
+.pack-new .error { width: 100%; }
+.pack-count-cell { width: 13vmin; text-align: center; }
+.pack-count-cell input { width: 100%; min-height: 56px; text-align: center; font-size: 3vmin; padding: 0; }

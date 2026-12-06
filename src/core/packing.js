@@ -1,0 +1,148 @@
+// 持ち物確認表。予定ごとの持ち物の行と、持ち物の選択肢を端末の localStorage にだけ保存する。
+// Packing = { options: string[], lists: { [eventId]: { startMs, rows: Row[] } } }
+// Row = { item: string（空なら未選択）, count: 0〜99 の整数, minato: boolean, kanade: boolean }
+// 変更の関数はどれも新しいオブジェクトを返し、受け取った値は変えない。
+const KEY = 'desk.packing';
+export const MAX_OPTIONS = 40;
+export const MAX_ROWS = 15;
+export const ITEM_MAX = 20;
+export const COUNT_MAX = 99;
+
+// 初めて開いたときに入れておく持ち物（個数は別に管理する）
+export const DEFAULT_OPTIONS = Object.freeze([
+  '塩タブ', '着替え:下着', '着替え:上', '着替え:下', '着替え:靴下', '着替え:Tシャツ', '着替え:ハーフパンツ',
+  '着替え:膝あて', 'タオル', '洗濯袋', 'ビニール袋', '保冷剤', '保冷バッグ', 'もぐもぐ(固形・ゼリー)', '水筒', '黒バッグ',
+  'ハンカチ', 'ティッシュ', 'ユニフォーム:上下', 'ユニフォーム:靴下 白', 'ユニフォーム:靴下 青',
+  'ユニフォーム:ビブス', 'ユニフォーム:はちまき', 'シューズ',
+]);
+const KEEP_AFTER_MS = 24 * 3600e3;
+
+export function emptyPacking() {
+  return { options: [], lists: {} };
+}
+
+function cleanName(value) {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  const length = [...name].length;
+  return length >= 1 && length <= ITEM_MAX ? name : null;
+}
+
+// 個数。無いときは1個、数でないときは0個
+function cleanCount(value) {
+  if (value === undefined) return 1;
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.min(COUNT_MAX, Math.max(0, n)) : 0;
+}
+
+function cleanRow(value) {
+  if (!value || typeof value !== 'object') return null;
+  // 持ち物の名前が壊れていたら、行は残して未選択にする
+  const item = cleanName(value.item) ?? '';
+  return { item, count: cleanCount(value.count), minato: value.minato === true, kanade: value.kanade === true };
+}
+
+export function loadPacking(storage) {
+  // 保存したことが一度もなければ、初期リストから始める
+  if (storage.getItem(KEY) === null) return { options: [...DEFAULT_OPTIONS], lists: {} };
+  let raw;
+  try { raw = JSON.parse(storage.getItem(KEY)); } catch { return emptyPacking(); }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyPacking();
+
+  const options = [];
+  for (const value of Array.isArray(raw.options) ? raw.options : []) {
+    const name = cleanName(value);
+    if (name !== null && !options.includes(name) && options.length < MAX_OPTIONS) options.push(name);
+  }
+
+  const lists = {};
+  for (const [id, list] of Object.entries(raw.lists ?? {})) {
+    if (id === '' || !list || typeof list !== 'object' || !Number.isFinite(list.startMs)) continue;
+    const rows = (Array.isArray(list.rows) ? list.rows : []).map(cleanRow).filter((r) => r !== null);
+    if (rows.length > 0) lists[id] = { startMs: list.startMs, rows: rows.slice(0, MAX_ROWS) };
+  }
+  return { options, lists };
+}
+
+export function savePacking(storage, data) {
+  try {
+    storage.setItem(KEY, JSON.stringify(data));
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export function addOption(data, value) {
+  const name = cleanName(value);
+  if (name === null) return { ok: false, error: `持ち物の名前は1〜${ITEM_MAX}文字で入力してください` };
+  if (data.options.includes(name)) return { ok: true, data };
+  if (data.options.length >= MAX_OPTIONS) return { ok: false, error: `選択肢は${MAX_OPTIONS}件までです` };
+  return { ok: true, data: { ...data, options: [...data.options, name] } };
+}
+
+export function removeOption(data, name) {
+  return { ...data, options: data.options.filter((o) => o !== name) };
+}
+
+export function rowsFor(data, eventId) {
+  return (data.lists[eventId]?.rows ?? []).map((r) => ({ ...r }));
+}
+
+// 予定の表に空の行を1つ足す。event = { id, startMs }
+export function addRow(data, event) {
+  const current = data.lists[event.id] ?? { startMs: event.startMs, rows: [] };
+  if (current.rows.length >= MAX_ROWS) return { ok: false, error: `1つの予定に入れるのは${MAX_ROWS}行までです` };
+  const row = { item: '', count: 1, minato: false, kanade: false };
+  return {
+    ok: true,
+    data: { ...data, lists: { ...data.lists, [event.id]: { startMs: current.startMs, rows: [...current.rows, row] } } },
+  };
+}
+
+function mapRow(data, eventId, index, change) {
+  const list = data.lists[eventId];
+  if (!list || index < 0 || index >= list.rows.length) return data;
+  const rows = list.rows.map((r, i) => (i === index ? { ...r, ...change } : r));
+  return { ...data, lists: { ...data.lists, [eventId]: { ...list, rows } } };
+}
+
+export function setRowItem(data, eventId, index, item) {
+  return mapRow(data, eventId, index, { item: item === '' ? '' : cleanName(item) ?? '' });
+}
+
+export function setRowCount(data, eventId, index, value) {
+  return mapRow(data, eventId, index, { count: cleanCount(value) });
+}
+
+// who は 'minato' か 'kanade'
+export function setRowCheck(data, eventId, index, who, checked) {
+  if (who !== 'minato' && who !== 'kanade') return data;
+  return mapRow(data, eventId, index, { [who]: checked === true });
+}
+
+export function removeRow(data, eventId, index) {
+  const list = data.lists[eventId];
+  if (!list || index < 0 || index >= list.rows.length) return data;
+  const rows = list.rows.filter((_, i) => i !== index);
+  const lists = { ...data.lists };
+  if (rows.length === 0) delete lists[eventId];
+  else lists[eventId] = { ...list, rows };
+  return { ...data, lists };
+}
+
+// 開始から24時間以上たった予定の表を消す（端末に溜め続けないため）
+export function prunePacking(data, nowMs) {
+  const lists = {};
+  for (const [id, list] of Object.entries(data.lists)) {
+    if (list.startMs + KEEP_AFTER_MS > nowMs) lists[id] = list;
+  }
+  return { ...data, lists };
+}
+
+// 行の中で新しい持ち物を書いたとき: 選択肢に足し、その行に入れる
+export function addOptionToRow(data, eventId, index, value) {
+  const added = addOption(data, value);
+  if (!added.ok) return added;
+  return { ok: true, data: setRowItem(added.data, eventId, index, value) };
+}
