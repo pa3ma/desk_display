@@ -4,6 +4,10 @@ import { loadSettings, saveSettings, toDurations } from './core/settings.js';
 import { dueNotifications, notifiedKey, loadNotified, saveNotified } from './core/schedule.js';
 import { validateReminder, loadReminders, saveReminders, dueReminders, reminderKey, MAX_REMINDERS } from './core/reminders.js';
 import { jstDayStart } from './core/week.js';
+import {
+  loadPacking, savePacking, addOption, addOptionToRow, removeOption, addRow, setRowItem, setRowCheck, setRowCount,
+  removeRow, prunePacking,
+} from './core/packing.js';
 import { isNight } from './core/night.js';
 import { plugDecision, loadPowerState, savePowerState, powerTrusted } from './core/power.js';
 import { createCachedSource } from './services/cache.js';
@@ -16,6 +20,7 @@ import { createDimmer } from './ui/dim.js';
 import {
   renderHome, renderWeek, renderWeather, renderTimer, renderTabs, renderSettings, readSettingsForm,
   renderPowerStatus, renderReminderList, renderReminderErrors, readReminderForm, resetReminderForm,
+  renderPacking, renderPackingError, ADD_CHOICE,
 } from './ui/views.js';
 import { formatEventTime, formatClock } from './ui/format.js';
 
@@ -28,7 +33,7 @@ const POWER_CHECK_MS = 60000;
 const HEARTBEAT_MS = 10 * 60000;
 const BATTERY_WAIT_MS = 10000;
 const POWER_BUSY_LIMIT_MS = 90000;
-const SCREENS = ['home', 'week', 'weather', 'settings', 'timer'];
+const SCREENS = ['home', 'week', 'packing', 'weather', 'settings', 'timer'];
 const demo = new URLSearchParams(location.search).has('demo');
 
 function memoryStorage(initial = {}) {
@@ -82,10 +87,27 @@ function demoData() {
   };
 }
 
+// 持ち物のサンプル（予定 d1 と d2 に入れておく）
+function demoPacking() {
+  const list = (startMs, rows) => ({ startMs, rows });
+  const row = (item, minato, kanade) => ({ item, minato, kanade });
+  return {
+    options: ['水筒', 'タオル', '上履き', '傘', '保険証'],
+    lists: {
+      d1: list(Date.parse('2026-11-12T14:30:00+09:00'), [row('水筒', true, false), row('保険証', false, false)]),
+      d2: list(Date.parse('2026-11-13T10:00:00+09:00'), [row('タオル', false, true), row('上履き', false, true), row('', false, false)]),
+    },
+  };
+}
+
 const demoState = demo ? demoData() : null;
 const now = demo ? () => DEMO_NOW : () => Date.now();
 const storage = demo
-  ? memoryStorage({ 'desk.timer': JSON.stringify(demoState.timerState), 'desk.reminders': JSON.stringify(demoState.reminders) })
+  ? memoryStorage({
+    'desk.timer': JSON.stringify(demoState.timerState),
+    'desk.reminders': JSON.stringify(demoState.reminders),
+    'desk.packing': JSON.stringify(demoPacking()),
+  })
   : deviceStorage();
 
 let settings = demo ? demoState.settings : loadSettings(storage);
@@ -110,6 +132,17 @@ const calendarSource = demo
   });
 
 let notified = loadNotified(storage, now());
+let packing = prunePacking(loadPacking(storage), now());
+// 行の中で新しい持ち物を書いている途中の行（保存はしない）
+let packingAdding = null;
+
+// 持ち物の変更を保存して画面に反映する。保存できなければ変えない
+function commitPacking(next) {
+  const pruned = prunePacking(next, now());
+  if (!savePacking(storage, pruned).ok) return;
+  packing = pruned;
+  frame();
+}
 
 // ---- 通知 ----
 let flashTimeout = 0;
@@ -362,6 +395,75 @@ document.getElementById('rem-list').addEventListener('click', (event) => {
   renderReminderList(document, reminders);
 });
 
+// ---- 持ち物 ----
+const packingScreen = document.getElementById('screen-packing');
+packingScreen.addEventListener('change', (event) => {
+  const el = event.target;
+  const eventId = el.dataset.event;
+  if (!eventId) return;
+  const index = Number(el.dataset.index);
+  if (el.dataset.field === 'item' && el.value === ADD_CHOICE) {
+    packingAdding = { eventId, index };
+    frame();
+    return;
+  }
+  if (el.dataset.field === 'item') {
+    packingAdding = null;
+    commitPacking(setRowItem(packing, eventId, index, el.value));
+  } else if (el.dataset.field === 'minato' || el.dataset.field === 'kanade') {
+    commitPacking(setRowCheck(packing, eventId, index, el.dataset.field, el.checked));
+  } else if (el.dataset.field === 'count') {
+    commitPacking(setRowCount(packing, eventId, index, el.value));
+  }
+});
+packingScreen.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const action = button.dataset.action;
+  if (action === 'cancel-add') {
+    packingAdding = null;
+    frame();
+    return;
+  }
+  if (action === 'remove-option') {
+    commitPacking(removeOption(packing, button.dataset.option));
+    return;
+  }
+  const eventId = button.dataset.event;
+  if (action === 'add-row') {
+    const target = calendarSource.current().data?.find((e) => e.id === eventId);
+    if (!target) return;
+    const result = addRow(packing, { id: target.id, startMs: target.startMs });
+    if (result.ok) commitPacking(result.data);
+  } else if (action === 'remove-row') {
+    commitPacking(removeRow(packing, eventId, Number(button.dataset.index)));
+  }
+});
+packingScreen.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (!form.classList.contains('pack-new')) return;
+  event.preventDefault();
+  const eventId = form.dataset.event;
+  const index = Number(form.dataset.index);
+  const result = addOptionToRow(packing, eventId, index, form.elements.name.value);
+  if (!result.ok) {
+    packingAdding = { eventId, index, value: form.elements.name.value, error: result.error };
+    frame();
+    return;
+  }
+  packingAdding = null;
+  commitPacking(result.data);
+});
+document.getElementById('pack-opt-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const result = addOption(packing, form.elements.name.value);
+  renderPackingError(document, result.ok ? '' : result.error);
+  if (!result.ok) return;
+  form.elements.name.value = '';
+  commitPacking(result.data);
+});
+
 // ---- データの更新 ----
 // 成功したら30分後、失敗したら1分後から間隔を倍にしながら取り直す
 const feeds = [weatherSource, calendarSource].map((source) => ({ source, failures: 0, nextAt: 0, busy: false, again: false }));
@@ -446,6 +548,8 @@ function frame() {
     guarded(() => renderHome(document, { nowMs, weather: weatherSource.current(), calendar, timer: snap, totalMs, settings, battery }));
   } else if (screen === 'week') {
     guarded(() => renderWeek(document, { nowMs, calendar, reminders, settings }));
+  } else if (screen === 'packing') {
+    guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding }));
   } else if (screen === 'weather') {
     guarded(() => renderWeather(document, { nowMs, weather: weatherSource.current(), settings }));
   } else if (screen === 'timer') {

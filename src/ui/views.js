@@ -9,9 +9,14 @@ import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
+import { rowsFor, COUNT_MAX } from '../core/packing.js';
+
+// もちものの選択肢の末尾にある「追加」。名前にはなり得ない値にしておく
+export const ADD_CHOICE = '\u0001';
 
 const BAR_COUNT = 20;
 const WEEK_MAX_ROWS = 6;
+const PACKING_MAX_EVENTS = 20;
 const WEEKDAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
 
 const byId = (root, id) => root.getElementById(id);
@@ -179,6 +184,163 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
     li.append(make(root, 'p', 'wd-head', day.head), items);
     return li;
   }));
+}
+
+// ---------- 持ち物 ----------
+// 予定ごとの表: もちもの（選択肢から選ぶ）、3710・KND（チェック）
+function packingModel(packing, nowMs, calendar, settings) {
+  const message = calendarMessage(settings, calendar);
+  if (message !== '') return { message, events: [], options: packing.options };
+  const events = upcomingEvents(calendar.data, nowMs, PACKING_MAX_EVENTS).map((e) => ({
+    id: e.id, time: formatEventTime(e, nowMs), title: e.title, rows: rowsFor(packing, e.id),
+  }));
+  return { message: events.length === 0 ? 'このあと7日間の予定はありません' : '', events, options: packing.options };
+}
+
+function packingRow(root, event, row, index, options, adding) {
+  const tr = make(root, 'tr');
+  const addingHere = adding && adding.eventId === event.id && adding.index === index ? adding : null;
+
+  const itemCell = make(root, 'td');
+  const select = make(root, 'select');
+  select.dataset.event = event.id;
+  select.dataset.index = String(index);
+  select.dataset.field = 'item';
+  select.setAttribute('aria-label', 'もちもの');
+  // 選択肢から消えた名前でも、行の中身は見えるように残す
+  const names = row.item === '' || options.includes(row.item) ? options : [...options, row.item];
+  const blank = make(root, 'option', '', '選んでください');
+  blank.value = '';
+  select.append(blank);
+  for (const name of names) {
+    const option = make(root, 'option', '', name);
+    option.value = name;
+    select.append(option);
+  }
+  const add = make(root, 'option', '', '＋ 新しい持ち物を追加…');
+  add.value = ADD_CHOICE;
+  select.append(add);
+  select.value = addingHere ? ADD_CHOICE : row.item;
+  const remove = make(root, 'button', 'pack-remove', '×');
+  remove.type = 'button';
+  remove.dataset.action = 'remove-row';
+  remove.dataset.event = event.id;
+  remove.dataset.index = String(index);
+  remove.setAttribute('aria-label', '行を削除');
+  itemCell.append(select, remove);
+  if (addingHere) itemCell.append(packingAddForm(root, event.id, index, addingHere));
+
+  const countCell = make(root, 'td', 'pack-count-cell');
+  const count = make(root, 'input');
+  count.type = 'number';
+  count.min = '0';
+  count.max = String(COUNT_MAX);
+  count.step = '1';
+  count.inputMode = 'numeric';
+  count.value = String(row.count);
+  count.dataset.event = event.id;
+  count.dataset.index = String(index);
+  count.dataset.field = 'count';
+  count.setAttribute('aria-label', '個数');
+  countCell.append(count);
+
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'minato', '3710', row.minato));
+  tr.append(packingCheck(root, event.id, index, 'kanade', 'KND', row.kanade));
+  return tr;
+}
+
+// 行の中の追加欄。Enter か「追加」で選択肢に足し、その行に入れる
+function packingAddForm(root, eventId, index, adding) {
+  const form = make(root, 'form', 'pack-new');
+  form.noValidate = true;
+  form.dataset.event = eventId;
+  form.dataset.index = String(index);
+  const input = make(root, 'input');
+  input.name = 'name';
+  input.maxLength = 20;
+  input.autocomplete = 'off';
+  input.placeholder = '持ち物の名前';
+  input.value = adding.value ?? '';
+  input.setAttribute('aria-label', '新しい持ち物の名前');
+  const submit = make(root, 'button', 'pack-new-submit', '追加');
+  submit.type = 'submit';
+  const cancel = make(root, 'button', 'pack-new-cancel', '取消');
+  cancel.type = 'button';
+  cancel.dataset.action = 'cancel-add';
+  form.append(input, submit, cancel);
+  if (adding.error) form.append(make(root, 'p', 'error', adding.error));
+  return form;
+}
+
+function packingCheck(root, eventId, index, who, label, checked) {
+  const td = make(root, 'td', 'pack-check-cell');
+  const input = make(root, 'input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.dataset.event = eventId;
+  input.dataset.index = String(index);
+  input.dataset.field = who;
+  input.setAttribute('aria-label', `${label}が持つ`);
+  td.append(input);
+  return td;
+}
+
+function packingEvent(root, event, options, adding) {
+  const section = make(root, 'section', 'pack-event');
+  const head = make(root, 'h2', 'pack-head');
+  head.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
+
+  const table = make(root, 'table', 'pack-table');
+  const thead = make(root, 'thead');
+  const headRow = make(root, 'tr');
+  for (const label of ['もちもの', '個数', '3710', 'KND']) headRow.append(make(root, 'th', '', label));
+  thead.append(headRow);
+  const tbody = make(root, 'tbody');
+  if (event.rows.length === 0) {
+    const tr = make(root, 'tr');
+    const td = make(root, 'td', 'pack-empty', '「行を追加」で持ち物を入れます');
+    td.colSpan = 4;
+    tr.append(td);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  event.rows.forEach((row, i) => tbody.append(packingRow(root, event, row, i, options, adding)));
+
+  const add = make(root, 'button', 'pack-add', '行を追加');
+  add.type = 'button';
+  add.dataset.action = 'add-row';
+  add.dataset.event = event.id;
+  section.append(head, table, add);
+  return section;
+}
+
+// adding: 行の中で新しい持ち物を書いている途中の行 { eventId, index, value?, error? }、または null
+export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null }) {
+  const model = packingModel(packing, nowMs, calendar, settings);
+  setText(byId(root, 'pack-message'), model.message);
+  const list = byId(root, 'pack-events');
+  setChildren(list, JSON.stringify({ model, adding }), () =>
+    model.events.map((event) => packingEvent(root, event, model.options, adding)));
+
+  const chips = byId(root, 'pack-options');
+  setChildren(chips, JSON.stringify(packing.options), () => {
+    if (packing.options.length === 0) return [make(root, 'li', 'pack-empty', 'まだ選択肢がありません')];
+    return packing.options.map((name) => {
+      const li = make(root, 'li');
+      li.append(make(root, 'span', 'pack-name', name));
+      const remove = make(root, 'button', '', '削除');
+      remove.type = 'button';
+      remove.dataset.action = 'remove-option';
+      remove.dataset.option = name;
+      remove.setAttribute('aria-label', `${name}を選択肢から削除`);
+      li.append(remove);
+      return li;
+    });
+  });
+}
+
+export function renderPackingError(root, text) {
+  setText(root.querySelector('[data-pack-error="name"]'), text);
 }
 
 // ---------- 24時間の天気 ----------

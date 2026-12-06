@@ -337,6 +337,61 @@ def run_reminders(browser):
     page.context.close()
 
 
+# ------------------------------------------------------------------ 持ち物（予定ごとの確認表）
+def run_packing(browser):
+    page, state, errors = new_page(browser, settings={}, events=EVENTS)
+    open_app(page)
+    go(page, "packing")
+    sections = page.locator("#pack-events > section")
+    check("持ち物: 次の予定ごとに表が出る", sections.count() == 4, str(sections.count()))
+    check("持ち物: 最初は行がない", sections.nth(0).locator("tbody tr").count() == 1 and "行を追加" in sections.nth(0).inner_text())
+
+    page.fill("#pack-opt-form [name=name]", "   ")
+    page.click("#pack-opt-form button[type=submit]")
+    check("持ち物: 空の選択肢はエラー", page.inner_text("[data-pack-error=name]") != "")
+    page.fill("#pack-opt-form [name=name]", "水筒")
+    page.click("#pack-opt-form button[type=submit]")
+    check("持ち物: 選択肢を追加すると一覧に出る", "水筒" in page.inner_text("#pack-options"))
+    check("持ち物: 追加後は入力欄が空に戻る", page.input_value("#pack-opt-form [name=name]") == "")
+
+    sections.nth(0).locator("button.pack-add").click()
+    check("持ち物: 行を追加すると1行増える", sections.nth(0).locator("tbody tr").count() == 1 and sections.nth(0).locator("select").count() == 1)
+    sections.nth(0).locator("select").select_option("水筒")
+    sections.nth(0).locator("input[data-field=minato]").check()
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("select").input_value() == "水筒")
+    check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=minato]").is_checked())
+    check("持ち物: 別の予定の表には影響しない", page.locator("#pack-events > section").nth(1).locator("tbody tr").count() == 1
+          and "行を追加" in page.locator("#pack-events > section").nth(1).inner_text())
+
+    page.locator("#pack-events > section").nth(1).locator("button.pack-add").click()
+    row_select = page.locator("#pack-events > section").nth(1).locator("select")
+    row_select.select_option(label="＋ 新しい持ち物を追加…")
+    check("持ち物: 行の中で「追加」を選ぶと名前の入力欄が出る", page.locator("#pack-events > section").nth(1).locator("input[name=name]").count() == 1)
+    page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("   ")
+    page.locator("#pack-events > section").nth(1).locator("form.pack-new button[type=submit]").click()
+    check("持ち物: 行の中の追加も空はエラー", page.locator("#pack-events > section").nth(1).locator("p.error").count() == 1)
+    page.locator("#pack-events > section").nth(1).locator("input[name=name]").fill("傘")
+    page.locator("#pack-events > section").nth(1).locator("form.pack-new button[type=submit]").click()
+    check("持ち物: 行の中で足した持ち物は選択肢に入り、その行に入る", "傘" in page.inner_text("#pack-options") and page.locator("#pack-events > section").nth(1).locator("select").input_value() == "傘")
+    page.locator("#pack-events > section").nth(1).locator("select").select_option("水筒")
+    page.locator("#pack-events > section").nth(0).locator("button.pack-remove").click()
+    check("持ち物: 行を削除すると表から消える", "行を追加" in page.locator("#pack-events > section").nth(0).inner_text())
+    page.locator("#pack-options li", has_text="水筒").locator("button[data-action=remove-option]").click()
+    check("持ち物: 選択肢を削除すると一覧から消える", "水筒" not in page.inner_text("#pack-options"))
+    check("持ち物: 初めて開くと初期リストが入っている", "塩タブ" in page.inner_text("#pack-options") and "ユニフォーム:はちまき" in page.inner_text("#pack-options"))
+    sections.nth(1).locator("input[data-field=count]").fill("5")
+    sections.nth(1).locator("input[data-field=count]").press("Enter")
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    check("持ち物: 個数は再読み込みしても残る", page.locator("#pack-events > section").nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
+    check("持ち物まわり: ページのエラーなし", not errors, "; ".join(errors))
+    page.context.close()
+
+
 # ------------------------------------------------------------------ 雨の予告と夜間
 def run_rain_and_night(browser):
     rainy = json.loads(json.dumps(FIXTURE))
@@ -554,7 +609,7 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_first_use, run_tabs_and_week, run_notifications, run_reminders,
-                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch):
+                             run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing):
                 scenario(browser)
             browser.close()
     finally:

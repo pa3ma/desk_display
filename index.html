@@ -50,6 +50,28 @@
     <p class="status" id="week-status"></p>
   </main>
 
+  <!-- 持ち物（予定ごとの確認表） -->
+  <main id="screen-packing" class="screen">
+    <div class="packing-inner">
+      <h1>持ち物</h1>
+      <p class="help">次の7日間の予定ごとに持ち物を入れます。もちものは選択肢から選びます。3710・KNDは、持ったらチェックします。</p>
+      <p class="message" id="pack-message"></p>
+      <div id="pack-events"></div>
+
+      <section class="pack-options" aria-labelledby="pack-opt-heading">
+        <h2 id="pack-opt-heading">もちものの選択肢</h2>
+        <p class="help">ここに足した持ち物が、予定の表の選択肢になります。</p>
+        <ul class="pack-chips" id="pack-options"></ul>
+        <form id="pack-opt-form" novalidate>
+          <label>新しい持ち物<input name="name" maxlength="20" autocomplete="off" placeholder="水筒"><span class="error" data-pack-error="name"></span></label>
+          <div class="controls">
+            <button type="submit">選択肢に追加する</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
   <!-- 24時間の天気 -->
   <main id="screen-weather" class="screen">
     <div id="w-body" class="w-body">
@@ -167,6 +189,7 @@
   <nav id="tabs" aria-label="画面の切り替え">
     <a href="#home" data-tab="home">ホーム</a>
     <a href="#week" data-tab="week">週間</a>
+    <a href="#packing" data-tab="packing">持ち物</a>
     <a href="#weather" data-tab="weather">天気</a>
     <a href="#settings" data-tab="settings">設定</a>
   </nav>
