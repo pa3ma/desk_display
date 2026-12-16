@@ -7,6 +7,7 @@
  *     返すのは 題名・開始・終了・終日かどうか だけ（説明・場所・参加者は返さない）。
  *  2. 登録した1台の SwitchBot プラグを入れる／切る（タブレットの充電制御用）。
  *  3. アプリからの連絡が30分途絶えたら、プラグを自動で入れる（電池切れ防止）。
+ *  4. 持ち物確認表のデータを預かり、タブレットとスマホなどの間で同じ内容にする。
  *
  * デプロイ手順（初回）:
  *  1. https://script.google.com で新しいプロジェクトを作り、このファイルの内容を貼り付ける。
@@ -21,6 +22,10 @@
  * コードを更新したとき:
  *  「デプロイ」→「デプロイを管理」→ 鉛筆 → バージョン「新バージョン」→「デプロイ」。URL は変わらない。
  *
+ * スマホやPCから持ち物を編集するとき（任意）:
+ *  スクリプト プロパティに PHONE_TOKEN（TOKEN とは別の、32文字以上）を追加する。
+ *  この値を token= に入れた URL でできるのは、予定の読み取りと、持ち物の読み書きだけ。
+ *
  * 充電の自動制御を使うとき（任意）:
  *  1. スクリプト プロパティに次の3つを追加する。
  *     SWITCHBOT_TOKEN / SWITCHBOT_SECRET … SwitchBot アプリの開発者向けオプションで取得
@@ -34,6 +39,8 @@ var WINDOW_DAYS = 31;
 var FAIL_SAFE_MS = 30 * 60 * 1000;
 var JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 var DAY_MS = 24 * 60 * 60 * 1000;
+var PACKING_CHUNK_CHARS = 2500;
+var PACKING_MAX_CHARS = 120000;
 var SWITCHBOT_API = 'https://api.switch-bot.com/v1.1';
 
 function nowMs_() {
@@ -44,14 +51,24 @@ function props_() {
   return PropertiesService.getScriptProperties();
 }
 
+/** トークンの種類。owner は全部、phone は予定の読み取りと持ち物だけ。どちらでもなければ null */
+function roleOf_(token) {
+  var owner = props_().getProperty('TOKEN');
+  if (!owner || owner.length < 32) return null;
+  if (token === owner) return 'owner';
+  var phone = props_().getProperty('PHONE_TOKEN');
+  if (phone && phone.length >= 32 && token === phone) return 'phone';
+  return null;
+}
+
 function doGet(e) {
   var params = (e && e.parameter) || {};
-  var expected = props_().getProperty('TOKEN');
-  if (!expected || expected.length < 32 || params.token !== expected) {
-    return json_({ error: 'unauthorized' });
-  }
+  var role = roleOf_(params.token);
+  if (!role) return json_({ error: 'unauthorized' });
   var action = params.action || 'events';
+  if (role === 'phone' && action !== 'events' && action !== 'packing') return json_({ error: 'forbidden' });
   if (action === 'events') return json_(listEvents_());
+  if (action === 'packing') return json_(readPacking_());
   if (action === 'heartbeat') {
     markSeen_();
     return json_({ ok: true });
@@ -63,6 +80,54 @@ function doGet(e) {
     return json_(setPlug_(params.state) ? { ok: true, state: params.state } : { error: 'plug_failed' });
   }
   return json_({ error: 'bad_request' });
+}
+
+/** 持ち物の保存。アプリは読んだときの rev を付けて送り、その間に別の端末が書いていれば conflict を返す */
+function doPost(e) {
+  var params = (e && e.parameter) || {};
+  if (!roleOf_(params.token)) return json_({ error: 'unauthorized' });
+  if (params.action !== 'packing') return json_({ error: 'bad_request' });
+  var body;
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ error: 'bad_request' }); }
+  if (!body || !body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return json_({ error: 'bad_request' });
+  var text = JSON.stringify(body.data);
+  if (text.length > PACKING_MAX_CHARS) return json_({ error: 'too_large' });
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return json_({ error: 'busy' });
+  try {
+    var meta = packingMeta_();
+    if (body.rev !== meta.rev) return json_({ error: 'conflict' });
+    // スクリプト プロパティは1つの値が約9KBまでなので、分けて入れる
+    var values = {};
+    var chunks = 0;
+    for (var i = 0; i < text.length; i += PACKING_CHUNK_CHARS) {
+      values['PACKING_' + chunks++] = text.substr(i, PACKING_CHUNK_CHARS);
+    }
+    values.PACKING_META = (meta.rev + 1) + ':' + chunks;
+    props_().setProperties(values);
+    return json_({ ok: true, rev: meta.rev + 1 });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function packingMeta_() {
+  var parts = (props_().getProperty('PACKING_META') || '0:0').split(':');
+  return { rev: Number(parts[0]), chunks: Number(parts[1]) };
+}
+
+function readPacking_() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { error: 'busy' };
+  try {
+    var meta = packingMeta_();
+    if (meta.rev === 0) return { ok: true, rev: 0, data: null };
+    var text = '';
+    for (var i = 0; i < meta.chunks; i++) text += props_().getProperty('PACKING_' + i);
+    return { ok: true, rev: meta.rev, data: JSON.parse(text) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** 今日の0時（日本時間）から WINDOW_DAYS 日間 */

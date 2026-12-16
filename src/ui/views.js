@@ -250,8 +250,8 @@ function packingRow(root, event, row, index, options, adding) {
   count.setAttribute('aria-label', '個数');
   countCell.append(count);
 
-  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'minato', '3710', row.minato));
-  tr.append(packingCheck(root, event.id, index, 'kanade', 'KND', row.kanade));
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'c1', '3710', row.c1));
+  tr.append(packingCheck(root, event.id, index, 'c2', 'KND', row.c2));
   return tr;
 }
 
@@ -325,7 +325,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   toggle.dataset.event = event.id;
   toggle.setAttribute('aria-expanded', String(isOpen));
   const sum = summarizeRows(event.rows);
-  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.minato}/${sum.total}　KND ${sum.kanade}/${sum.total}`;
+  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.c1}/${sum.total}　KND ${sum.c2}/${sum.total}`;
   const line = make(root, 'span', 'pack-line');
   line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
   toggle.append(line, make(root, 'span', 'pack-sum', summary), make(root, 'span', 'pack-caret', isOpen ? '▾' : '▸'));
@@ -361,7 +361,8 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
 
 // adding: 行の中で新しい持ち物を書いている途中の行 { eventId, index, value?, error? }、または null
 // notice: パッケージ操作の結果 { eventId, text, error? }、または null
-export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {}, open = new Set() }) {
+export function renderPacking(root, { nowMs, calendar, packing, settings, adding = null, notice = null, selected = {}, open = new Set(), syncText = '' }) {
+  setText(byId(root, 'pack-sync'), syncText);
   const model = packingModel(packing, nowMs, calendar, settings);
   setText(byId(root, 'pack-message'), model.message);
   const list = byId(root, 'pack-events');

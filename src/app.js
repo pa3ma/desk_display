@@ -10,6 +10,7 @@ import {
 } from './core/packing.js';
 import { isNight } from './core/night.js';
 import { plugDecision, loadPowerState, savePowerState, powerTrusted } from './core/power.js';
+import { syncPacking, resetPackingBase } from './services/packingSync.js';
 import { createCachedSource } from './services/cache.js';
 import { loadWeather } from './services/weather.js';
 import { loadCalendar } from './services/calendar.js';
@@ -95,7 +96,7 @@ function demoData() {
 // 持ち物のサンプル（予定 d1 と d2 に入れておく）
 function demoPacking() {
   const list = (startMs, rows) => ({ startMs, rows });
-  const row = (item, minato, kanade) => ({ item, minato, kanade });
+  const row = (item, c1, c2) => ({ item, c1, c2 });
   return {
     options: ['水筒', 'タオル', '上履き', '傘', '保険証'],
     lists: {
@@ -152,6 +153,36 @@ function commitPacking(next, keepNotice = false) {
   const pruned = prunePacking(next, now());
   if (!savePacking(storage, pruned).ok) return;
   packing = pruned;
+  frame();
+  schedulePackingSync();
+}
+
+// ---- 持ち物の同期（中継を通して、ほかの端末と同じ内容にする） ----
+const PACKING_SYNC_MS = 60000;
+const PACKING_PUSH_DELAY_MS = 1500;
+let packingSyncText = '';
+let packingSyncBusy = false;
+let nextPackingSyncAt = 0;
+function schedulePackingSync(delayMs = PACKING_PUSH_DELAY_MS) {
+  nextPackingSyncAt = Math.min(nextPackingSyncAt, now() + delayMs);
+}
+async function packingSyncTick() {
+  // 新しい持ち物を書いている途中は、行がずれないように待つ
+  if (demo || packingSyncBusy || packingAdding || document.visibilityState !== 'visible' || now() < nextPackingSyncAt) return;
+  packingSyncBusy = true;
+  nextPackingSyncAt = now() + PACKING_SYNC_MS;
+  const url = settings.relayUrl;
+  const result = await syncPacking({
+    settings, storage, getLocal: () => packing, fetchFn: timedFetch, nowMs: now(),
+  });
+  packingSyncBusy = false;
+  if (settings.relayUrl !== url) { resetPackingBase(storage); nextPackingSyncAt = 0; return; }
+  if (result.status === 'ok') {
+    packingSyncText = `ほかの端末と同期済み（${formatClock(now())}）`;
+    if (JSON.stringify(result.data) !== JSON.stringify(packing) && savePacking(storage, result.data).ok) packing = result.data;
+  } else if (result.status === 'outdated') packingSyncText = '中継が古いため、ほかの端末と同期できません（手順書 2-2）';
+  else if (result.status === 'error') packingSyncText = 'ほかの端末と同期できません（つながり次第やり直します）';
+  else packingSyncText = '';
   frame();
 }
 
@@ -215,7 +246,7 @@ async function requestWakeLock() {
   wakeLockPending = false;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { requestWakeLock(); frame(); refreshDue(); }
+  if (document.visibilityState === 'visible') { requestWakeLock(); nextPackingSyncAt = 0; frame(); refreshDue(); }
 });
 
 // ---- 電池と充電の自動制御 ----
@@ -347,6 +378,7 @@ function applyScreen() {
   const screen = currentScreen();
   document.body.dataset.screen = screen;
   lastInteraction = now();
+  if (screen === 'packing') nextPackingSyncAt = 0;
   renderTabs(document, screen);
   if (screen === 'settings') {
     renderSettings(document, { values: settings });
@@ -375,7 +407,9 @@ document.getElementById('settings-form').addEventListener('submit', (event) => {
   const input = readSettingsForm(document);
   const result = saveSettings(storage, input);
   if (!result.ok) { renderSettings(document, { values: input, errors: result.errors }); return; }
+  if (result.settings.relayUrl !== settings.relayUrl) resetPackingBase(storage);
   settings = result.settings;
+  nextPackingSyncAt = 0;
   timer.setDurations(toDurations(settings));
   resumePower();
   location.hash = '#home';
@@ -425,7 +459,7 @@ packingScreen.addEventListener('change', (event) => {
   if (el.dataset.field === 'item') {
     packingAdding = null;
     commitPacking(setRowItem(packing, eventId, index, el.value));
-  } else if (el.dataset.field === 'minato' || el.dataset.field === 'kanade') {
+  } else if (el.dataset.field === 'c1' || el.dataset.field === 'c2') {
     commitPacking(setRowCheck(packing, eventId, index, el.dataset.field, el.checked));
   } else if (el.dataset.field === 'count') {
     commitPacking(setRowCount(packing, eventId, index, el.value));
@@ -531,7 +565,7 @@ function refreshAll() {
 function refreshDue() {
   for (const feed of feeds) if (!feed.busy && now() >= feed.nextAt) refreshFeed(feed);
 }
-window.addEventListener('online', refreshAll);
+window.addEventListener('online', () => { nextPackingSyncAt = 0; refreshAll(); });
 
 // ---- 1秒ごとの処理 ----
 function phaseTotalMs(phase) {
@@ -596,7 +630,7 @@ function frame() {
   } else if (screen === 'week') {
     guarded(() => renderWeek(document, { nowMs, calendar, reminders, settings }));
   } else if (screen === 'packing') {
-    guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding, notice: packageNotice, selected: packageSelected, open: packingOpen }));
+    guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding, notice: packageNotice, selected: packageSelected, open: packingOpen, syncText: packingSyncText }));
   } else if (screen === 'weather') {
     guarded(() => renderWeather(document, { nowMs, weather: weatherSource.current(), settings }));
   } else if (screen === 'timer') {
@@ -610,7 +644,7 @@ function frame() {
 updateSoundHint();
 if (!demo) {
   // 最初の描画より先に周期処理を始める（描画が失敗しても時計と再取得が動くように）
-  setInterval(() => { frame(); refreshDue(); guarded(powerTick); }, 1000);
+  setInterval(() => { frame(); refreshDue(); guarded(powerTick); packingSyncTick(); }, 1000);
   refreshAll();
   requestWakeLock();
   startBattery();

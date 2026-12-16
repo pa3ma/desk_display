@@ -372,13 +372,13 @@ def run_packing(browser):
     sections.nth(0).locator("button.pack-add").click()
     check("持ち物: 行を追加すると1行増える", sections.nth(0).locator("tbody tr").count() == 1 and sections.nth(0).locator("tbody select").count() == 1)
     sections.nth(0).locator("tbody select").select_option("水筒")
-    sections.nth(0).locator("input[data-field=minato]").check()
+    sections.nth(0).locator("input[data-field=c1]").check()
     page.reload()
     page.wait_for_timeout(300)
     go(page, "packing")
     open_packing(page)
     check("持ち物: 再読み込みしても選んだ持ち物が残る", page.locator("#pack-events > section").nth(0).locator("tbody select").input_value() == "水筒")
-    check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=minato]").is_checked())
+    check("持ち物: 再読み込みしてもチェックが残る", page.locator("#pack-events > section").nth(0).locator("input[data-field=c1]").is_checked())
     check("持ち物: 別の予定の表には影響しない", page.locator("#pack-events > section").nth(1).locator("tbody tr").count() == 1
           and "行を追加" in page.locator("#pack-events > section").nth(1).inner_text())
 

@@ -27,15 +27,15 @@ test('loadPacking: 不正な行や選択肢は捨て、正しいものだけ残�
   const raw = {
     options: ['水筒', '  ', '水筒', 'あ'.repeat(ITEM_MAX + 1), 5],
     lists: {
-      e1: { startMs: EV.startMs, rows: [{ item: '水筒', minato: true, kanade: 'yes' }, { item: 3 }] },
+      e1: { startMs: EV.startMs, rows: [{ item: '水筒', c1: true, c2: 'yes' }, { item: 3 }] },
       bad: { startMs: 'x', rows: [] },
     },
   };
   const data = loadPacking(fakeStorage({ 'desk.packing': JSON.stringify(raw) }));
   assert.deepEqual(data.options, ['水筒']);
   assert.deepEqual(rowsFor(data, 'e1'), [
-    { item: '水筒', count: 1, minato: true, kanade: false },
-    { item: '', count: 1, minato: false, kanade: false },
+    { item: '水筒', count: 1, c1: true, c2: false },
+    { item: '', count: 1, c1: false, c2: false },
   ]);
   assert.equal(data.lists.bad, undefined);
 });
@@ -45,7 +45,7 @@ test('savePacking と loadPacking で同じ内容に戻る', () => {
   let data = addOption(emptyPacking(), '水筒').data;
   data = addRow(data, EV).data;
   data = setRowItem(data, EV.id, 0, '水筒');
-  data = setRowCheck(data, EV.id, 0, 'kanade', true);
+  data = setRowCheck(data, EV.id, 0, 'c2', true);
   assert.equal(savePacking(storage, data).ok, true);
   assert.deepEqual(loadPacking(storage), data);
 });
@@ -81,7 +81,7 @@ test('removeOption: その名前の選択肢だけ消す。既に行にある値
 test('addRow: 空の行を末尾に足す。最大行数で止まる', () => {
   const r = addRow(emptyPacking(), EV);
   assert.equal(r.ok, true);
-  assert.deepEqual(rowsFor(r.data, EV.id), [{ item: '', count: 1, minato: false, kanade: false }]);
+  assert.deepEqual(rowsFor(r.data, EV.id), [{ item: '', count: 1, c1: false, c2: false }]);
   assert.equal(r.data.lists[EV.id].startMs, EV.startMs);
   let data = r.data;
   for (let i = 1; i < MAX_ROWS; i++) data = addRow(data, EV).data;
@@ -92,21 +92,21 @@ test('addRow: 空の行を末尾に足す。最大行数で止まる', () => {
 test('setRowItem と setRowCheck: 指定の行だけ変わり、元の値は変わらない', () => {
   let data = addRow(addRow(emptyPacking(), EV).data, EV).data;
   const before = JSON.stringify(data);
-  const next = setRowCheck(setRowItem(data, EV.id, 1, '傘'), EV.id, 1, 'minato', true);
+  const next = setRowCheck(setRowItem(data, EV.id, 1, '傘'), EV.id, 1, 'c1', true);
   assert.equal(JSON.stringify(data), before);
   assert.deepEqual(rowsFor(next, EV.id), [
-    { item: '', count: 1, minato: false, kanade: false },
-    { item: '傘', count: 1, minato: true, kanade: false },
+    { item: '', count: 1, c1: false, c2: false },
+    { item: '傘', count: 1, c1: true, c2: false },
   ]);
-  const unchecked = setRowCheck(next, EV.id, 1, 'minato', false);
-  assert.equal(rowsFor(unchecked, EV.id)[1].minato, false);
+  const unchecked = setRowCheck(next, EV.id, 1, 'c1', false);
+  assert.equal(rowsFor(unchecked, EV.id)[1].c1, false);
 });
 
 test('removeRow: 行を消す。最後の行を消したら予定の表ごと消す', () => {
   let data = addRow(addRow(emptyPacking(), EV).data, EV).data;
   data = setRowItem(data, EV.id, 1, '傘');
   const one = removeRow(data, EV.id, 0);
-  assert.deepEqual(rowsFor(one, EV.id), [{ item: '傘', count: 1, minato: false, kanade: false }]);
+  assert.deepEqual(rowsFor(one, EV.id), [{ item: '傘', count: 1, c1: false, c2: false }]);
   const none = removeRow(one, EV.id, 0);
   assert.equal(none.lists[EV.id], undefined);
 });
@@ -138,7 +138,7 @@ test('setRowCount: 個数だけを変える。0〜99の整数に直し、数で�
   const before = JSON.stringify(data);
   const five = setRowCount(data, EV.id, 0, 5);
   assert.equal(JSON.stringify(data), before);
-  assert.deepEqual(rowsFor(five, EV.id)[0], { item: '塩タブ', count: 5, minato: false, kanade: false });
+  assert.deepEqual(rowsFor(five, EV.id)[0], { item: '塩タブ', count: 5, c1: false, c2: false });
   assert.equal(rowsFor(setRowCount(data, EV.id, 0, '3'), EV.id)[0].count, 3);
   assert.equal(rowsFor(setRowCount(data, EV.id, 0, -1), EV.id)[0].count, 0);
   assert.equal(rowsFor(setRowCount(data, EV.id, 0, 150), EV.id)[0].count, 99);
@@ -146,7 +146,7 @@ test('setRowCount: 個数だけを変える。0〜99の整数に直し、数で�
 });
 
 test('loadPacking: 個数が無い古い行は1個として読む', () => {
-  const raw = { options: [], lists: { e1: { startMs: EV.startMs, rows: [{ item: '水筒', minato: false, kanade: false }] } } };
+  const raw = { options: [], lists: { e1: { startMs: EV.startMs, rows: [{ item: '水筒', c1: false, c2: false }] } } };
   assert.equal(rowsFor(loadPacking(fakeStorage({ 'desk.packing': JSON.stringify(raw) })), 'e1')[0].count, 1);
 });
 
@@ -185,9 +185,9 @@ test('applyPackage: パッケージの持ち物を予定の表に足す。すで
   assert.equal(r.ok, true);
   assert.equal(r.added, 2);
   assert.deepEqual(rowsFor(r.data, EV.id), [
-    { item: '水筒', count: 1, minato: false, kanade: false },
-    { item: '塩タブ', count: 5, minato: false, kanade: false },
-    { item: 'タオル', count: 2, minato: false, kanade: false },
+    { item: '水筒', count: 1, c1: false, c2: false },
+    { item: '塩タブ', count: 5, c1: false, c2: false },
+    { item: 'タオル', count: 2, c1: false, c2: false },
   ]);
   assert.equal(applyPackage(r.data, EV, '大会').added, 0);
   assert.equal(applyPackage(data, EV, '通常練習').ok, false);
@@ -212,15 +212,27 @@ test('groupOptions: 「:」の前を中分類にして、最初に出た順に�
 });
 
 test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェック済みの数', () => {
-  assert.deepEqual(summarizeRows([]), { total: 0, minato: 0, kanade: 0 });
+  assert.deepEqual(summarizeRows([]), { total: 0, c1: 0, c2: 0 });
   const rows = [
-    { item: '水筒', count: 1, minato: true, kanade: false },
-    { item: '', count: 1, minato: true, kanade: true },
-    { item: 'タオル', count: 2, minato: true, kanade: true },
+    { item: '水筒', count: 1, c1: true, c2: false },
+    { item: '', count: 1, c1: true, c2: true },
+    { item: 'タオル', count: 2, c1: true, c2: true },
   ];
-  assert.deepEqual(summarizeRows(rows), { total: 2, minato: 2, kanade: 1 });
+  assert.deepEqual(summarizeRows(rows), { total: 2, c1: 2, c2: 1 });
 });
 
 test('1つの予定に入れられる行は30行まで（パッケージも同じ）', () => {
   assert.equal(MAX_ROWS, 30);
+});
+
+test('旧形式の行は、項目名によらず並び順でチェックを引き継ぐ', () => {
+  const raw = { options: [], lists: { e1: { startMs: EV.startMs, rows: [
+    { item: '水筒', count: 2, old1: true, old2: false },
+    { item: 'タオル', old1: false, old2: true },
+  ] } } };
+  const data = loadPacking({ getItem: () => JSON.stringify(raw) });
+  assert.deepEqual(data.lists.e1.rows, [
+    { item: '水筒', count: 2, c1: true, c2: false },
+    { item: 'タオル', count: 1, c1: false, c2: true },
+  ]);
 });
