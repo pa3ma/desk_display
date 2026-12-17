@@ -1,6 +1,6 @@
 // 持ち物確認表。予定ごとの持ち物の行と、持ち物の選択肢を端末の localStorage にだけ保存する。
 // Packing = { options: string[], lists: { [eventId]: { startMs, rows: Row[] } } }
-// Row = { item: string（空なら未選択）, count: 0〜99 の整数, minato: boolean, kanade: boolean }
+// Row = { item: string（空なら未選択）, count: 0〜99 の整数, c1: boolean, c2: boolean }
 // packages = { 通常練習|練習試合|大会: [{ item, count }] }（予定の表にまとめて足す持ち物の組）
 // 変更の関数はどれも新しいオブジェクトを返し、受け取った値は変えない。
 const KEY = 'desk.packing';
@@ -45,7 +45,13 @@ function cleanRow(value) {
   if (!value || typeof value !== 'object') return null;
   // 持ち物の名前が壊れていたら、行は残して未選択にする
   const item = cleanName(value.item) ?? '';
-  return { item, count: cleanCount(value.count), minato: value.minato === true, kanade: value.kanade === true };
+  const [c1, c2] = 'c1' in value || 'c2' in value ? [value.c1, value.c2] : legacyChecks(value);
+  return { item, count: cleanCount(value.count), c1: c1 === true, c2: c2 === true };
+}
+
+// 以前の版はチェック欄の項目名が違った。item・count のあとに、1人目・2人目の順で入っている
+function legacyChecks(value) {
+  return Object.entries(value).filter(([key]) => key !== 'item' && key !== 'count').map(([, v]) => v);
 }
 
 export function loadPacking(storage) {
@@ -110,7 +116,7 @@ export function rowsFor(data, eventId) {
 export function addRow(data, event) {
   const current = data.lists[event.id] ?? { startMs: event.startMs, rows: [] };
   if (current.rows.length >= MAX_ROWS) return { ok: false, error: `1つの予定に入れるのは${MAX_ROWS}行までです` };
-  const row = { item: '', count: 1, minato: false, kanade: false };
+  const row = { item: '', count: 1, c1: false, c2: false };
   return {
     ok: true,
     data: { ...data, lists: { ...data.lists, [event.id]: { startMs: current.startMs, rows: [...current.rows, row] } } },
@@ -132,9 +138,9 @@ export function setRowCount(data, eventId, index, value) {
   return mapRow(data, eventId, index, { count: cleanCount(value) });
 }
 
-// who は 'minato' か 'kanade'
+// who は 'c1' か 'c2'
 export function setRowCheck(data, eventId, index, who, checked) {
-  if (who !== 'minato' && who !== 'kanade') return data;
+  if (who !== 'c1' && who !== 'c2') return data;
   return mapRow(data, eventId, index, { [who]: checked === true });
 }
 
@@ -162,8 +168,8 @@ export function summarizeRows(rows) {
   const chosen = rows.filter((r) => r.item !== '');
   return {
     total: chosen.length,
-    minato: chosen.filter((r) => r.minato).length,
-    kanade: chosen.filter((r) => r.kanade).length,
+    c1: chosen.filter((r) => r.c1).length,
+    c2: chosen.filter((r) => r.c2).length,
   };
 }
 
@@ -199,7 +205,7 @@ export function applyPackage(data, event, name) {
   for (const { item, count } of items) {
     if (have.has(item)) continue;
     if (rows.length >= MAX_ROWS) break;
-    rows.push({ item, count, minato: false, kanade: false });
+    rows.push({ item, count, c1: false, c2: false });
     added++;
   }
   if (added === 0) return { ok: true, added, data };

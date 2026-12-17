@@ -18,7 +18,9 @@ function load() {
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (k) => (props.has(k) ? props.get(k) : null),
       setProperty: (k, v) => { props.set(k, String(v)); },
+      setProperties: (o) => { for (const [k, v] of Object.entries(o)) props.set(k, String(v)); },
     }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     CalendarApp: {
       getDefaultCalendar: () => ({ getEvents: (start, end) => { calendarCalls.push([start.getTime(), end.getTime()]); return events; } }),
       getCalendarById: (id) => (extraCalendars.has(id) ? { getEvents: (start, end) => { calendarCalls.push([start.getTime(), end.getTime(), id]); return extraCalendars.get(id); } } : null),
@@ -187,4 +189,52 @@ test('CALENDAR_IDS があれば、既定に加えてそのカレンダーの予�
   const out = call({ token: TOKEN });
   assert.deepEqual(out.map((e) => e.title), ['練習試合', '既定の予定']);
   assert.deepEqual(calendarCalls.map((c) => c[2] ?? 'default'), ['default', 'team@group.calendar.google.com']);
+});
+
+const post = (parameter, body) => JSON.parse(gas.doPost({ parameter, postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) } }).text);
+const packingDoc = (n) => ({ options: ['水筒'], packages: {}, lists: { e1: { startMs: 1, rows: Array.from({ length: n }, () => ({ item: 'ユニフォーム:はちまき', count: 1, c1: true, c2: false })) } } });
+
+test('持ち物: 保存前は rev 0 と null を返す', () => {
+  assert.deepEqual(call({ token: TOKEN, action: 'packing' }), { ok: true, rev: 0, data: null });
+});
+test('持ち物: 保存して読み戻せる（9KB を超える量は分割して保存）', () => {
+  const data = packingDoc(400);
+  assert.deepEqual(post({ token: TOKEN, action: 'packing' }, { rev: 0, data }), { ok: true, rev: 1 });
+  assert.deepEqual(call({ token: TOKEN, action: 'packing' }), { ok: true, rev: 1, data });
+  for (const [k, v] of props) assert.ok(Buffer.byteLength(v) < 9000, k);
+});
+test('持ち物: rev が古ければ書かずに conflict', () => {
+  post({ token: TOKEN, action: 'packing' }, { rev: 0, data: packingDoc(1) });
+  assert.deepEqual(post({ token: TOKEN, action: 'packing' }, { rev: 0, data: packingDoc(2) }), { error: 'conflict' });
+  assert.equal(call({ token: TOKEN, action: 'packing' }).data.lists.e1.rows.length, 1);
+});
+test('持ち物: トークン違い・壊れた本文・大きすぎる本文は書かない', () => {
+  assert.deepEqual(post({ token: 'wrong', action: 'packing' }, { rev: 0, data: packingDoc(1) }), { error: 'unauthorized' });
+  assert.deepEqual(post({ token: TOKEN, action: 'packing' }, '{'), { error: 'bad_request' });
+  assert.deepEqual(post({ token: TOKEN, action: 'packing' }, { rev: 0, data: [] }), { error: 'bad_request' });
+  assert.deepEqual(post({ token: TOKEN, action: 'packing' }, { rev: 0, data: packingDoc(5000) }), { error: 'too_large' });
+  assert.equal(call({ token: TOKEN, action: 'packing' }).rev, 0);
+});
+
+const PHONE = 'b'.repeat(32);
+test('スマホ用トークン: 予定の読み取りと、持ち物の読み書きはできる', () => {
+  props.set('PHONE_TOKEN', PHONE);
+  assert.deepEqual(call({ token: PHONE }), []);
+  assert.deepEqual(post({ token: PHONE, action: 'packing' }, { rev: 0, data: packingDoc(1) }), { ok: true, rev: 1 });
+  assert.equal(call({ token: PHONE, action: 'packing' }).rev, 1);
+});
+test('スマホ用トークン: プラグの操作と生存連絡はできない', () => {
+  withPlug();
+  props.set('PHONE_TOKEN', PHONE);
+  assert.deepEqual(call({ token: PHONE, action: 'plug', state: 'off' }), { error: 'forbidden' });
+  assert.deepEqual(call({ token: PHONE, action: 'heartbeat' }), { error: 'forbidden' });
+  assert.equal(fetches.length, 0);
+  assert.equal(props.has('LAST_SEEN'), false);
+});
+test('スマホ用トークン: 短い値と、削除した後は使えない', () => {
+  props.set('PHONE_TOKEN', 'short');
+  assert.deepEqual(call({ token: 'short' }), { error: 'unauthorized' });
+  props.delete('PHONE_TOKEN');
+  assert.deepEqual(call({ token: PHONE }), { error: 'unauthorized' });
+  assert.deepEqual(post({ token: PHONE, action: 'packing' }, { rev: 0, data: packingDoc(1) }), { error: 'unauthorized' });
 });
