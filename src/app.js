@@ -3,6 +3,7 @@ import { createTimer } from './core/timer.js';
 import { loadSettings, saveSettings, toDurations, personNames } from './core/settings.js';
 import { loadNotified, saveNotified } from './core/schedule.js';
 import { dueDepartures } from './core/departure.js';
+import { toZunda } from './core/zunda.js';
 import { loadMessageData, sendMessageOp, shouldShowMessage } from './services/message.js';
 import { requestSpeech } from './services/speech.js';
 import { validateReminder, loadReminders, saveReminders, dueReminders, reminderKey, MAX_REMINDERS } from './core/reminders.js';
@@ -339,7 +340,7 @@ async function sendMessage(text) {
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const reader = createReader({
   audio: new Audio(),
-  makeSpeech: (text) => requestSpeech(text, { fetchFn: timedFetch, wait }),
+  makeSpeech: (text) => requestSpeech(toZunda(text), { fetchFn: timedFetch, wait }),
   wait,
 });
 let flashTimeout = 0;
