@@ -333,3 +333,26 @@ test('得点: 確認した得点と違うとき・0点・権限がないとき�
   assert.deepEqual(postPoints(TOKEN, { op: 'use', who: 0, score: 3 }), { error: 'forbidden' });
   assert.deepEqual(getPoints(TOKEN).data.scores, [3, 0]);
 });
+
+const postMessage = (token, body) => JSON.parse(gas.doPost({ parameter: { token, action: 'message' }, postData: { contents: JSON.stringify(body) } }).text);
+
+test('伝言: スマホが送り、タブレットが読んだことを記録できる', () => {
+  props.set('PHONE_TOKEN', PHONE);
+  assert.deepEqual(call({ token: TOKEN, action: 'message' }), { ok: true, canSend: false, message: null });
+  const sent = postMessage(PHONE, { op: 'send', text: ' 帰るよ ' });
+  assert.equal(sent.message.text, '帰るよ');
+  assert.equal(sent.message.readAtMs, null);
+  assert.equal(call({ token: PHONE, action: 'message' }).canSend, true);
+  const read = postMessage(TOKEN, { op: 'read', id: sent.message.id });
+  assert.equal(read.message.readAtMs, NOW);
+});
+
+test('伝言: タブレット用のトークンは送れない。長すぎる・空・別のIDは拒む', () => {
+  props.set('PHONE_TOKEN', PHONE);
+  assert.deepEqual(postMessage(TOKEN, { op: 'send', text: 'a' }), { error: 'forbidden' });
+  assert.deepEqual(postMessage(PHONE, { op: 'send', text: '  ' }), { error: 'bad_request' });
+  assert.deepEqual(postMessage(PHONE, { op: 'send', text: 'あ'.repeat(61) }), { error: 'bad_request' });
+  postMessage(PHONE, { op: 'send', text: 'a' });
+  assert.deepEqual(postMessage(TOKEN, { op: 'read', id: 'old' }), { error: 'not_found' });
+  assert.deepEqual(postMessage('wrong', { op: 'read', id: 'old' }), { error: 'unauthorized' });
+});

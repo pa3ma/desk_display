@@ -6,7 +6,7 @@ const RELAY_PREFIX = 'https://script.google.com/';
 
 export const DEFAULTS = Object.freeze({
   latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
-  longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, dimAfterMin: 5,
+  longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
   nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
   plugEnabled: false, plugLow: 35, plugHigh: 80,
 });
@@ -47,6 +47,9 @@ function validate(input) {
     if (!intInRange(n, 1, 180)) errors[field] = '1〜180 の整数で入力してください';
     else settings[field] = n;
   }
+  const prepare = toNumber(input.prepareLeadMin);
+  if (!intInRange(prepare, 0, 180)) errors.prepareLeadMin = '0〜180 の整数で入力してください（0は知らせない）';
+  else settings.prepareLeadMin = prepare;
   const cycles = toNumber(input.cyclesBeforeLong);
   if (!intInRange(cycles, 1, 10)) errors.cyclesBeforeLong = '1〜10 の整数で入力してください';
   else settings.cyclesBeforeLong = cycles;

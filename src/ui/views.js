@@ -474,7 +474,7 @@ export function renderTabs(root, screen) {
 
 // ---------- 設定 ----------
 const TEXT_FIELDS = [
-  'latitude', 'longitude', 'relayUrl', 'notifyLeadMin', 'workMin', 'shortBreakMin', 'longBreakMin',
+  'latitude', 'longitude', 'relayUrl', 'notifyLeadMin', 'prepareLeadMin', 'workMin', 'shortBreakMin', 'longBreakMin',
   'cyclesBeforeLong', 'dimAfterMin', 'nightStart', 'nightEnd', 'plugLow', 'plugHigh',
 ];
 const CHECK_FIELDS = ['nightEnabled', 'plugEnabled'];
@@ -647,4 +647,18 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
       actionButton(root, '削除', 'pt-small', { action: 'item_delete', id: item.id }, `${item.title}を削除`));
     return li;
   }));
+}
+
+export function renderMessage(root, { view, overlay, nowMs, status, busy }) {
+  setHidden(byId(root, 'msg-overlay'), !overlay);
+  if (overlay) {
+    setText(byId(root, 'msg-time'), `${formatEventTime({ startMs: view.message.atMs, allDay: false }, nowMs)} の伝言`);
+    setText(byId(root, 'msg-text'), view.message.text);
+  }
+  setText(byId(root, 'msg-status'), status);
+  const m = view?.canSend ? view.message : null;
+  setText(byId(root, 'msg-last'), m
+    ? `最後の伝言「${m.text}」（${formatClock(m.atMs)}）: ${m.readAtMs === null ? 'まだ読まれていません' : `${formatClock(m.readAtMs)} に読まれました`}`
+    : '');
+  byId(root, 'msg-form').querySelector('button').disabled = busy;
 }

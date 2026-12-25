@@ -6,7 +6,7 @@ import { fakeStorage } from './helpers.js';
 test('DEFAULTS は仕様の既定値', () => {
   assert.deepEqual(DEFAULTS, {
     latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
-    longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, dimAfterMin: 5,
+    longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
     nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
     plugEnabled: false, plugLow: 35, plugHigh: 80,
   });
@@ -38,7 +38,7 @@ test('saveSettings: 文字列の数値は数に直して保存する', () => {
   const storage = fakeStorage();
   const r = saveSettings(storage, {
     latitude: '35.68', longitude: '139.76', relayUrl: '  ', workMin: '30', shortBreakMin: '5',
-    longBreakMin: '15', cyclesBeforeLong: '4', notifyLeadMin: '10', dimAfterMin: '5',
+    longBreakMin: '15', cyclesBeforeLong: '4', notifyLeadMin: '10', prepareLeadMin: '30', dimAfterMin: '5',
     nightEnabled: true, nightStart: '22:00', nightEnd: '07:00', plugEnabled: false, plugLow: '35', plugHigh: '80',
   });
   assert.equal(r.ok, true);

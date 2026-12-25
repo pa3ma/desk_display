@@ -1,7 +1,9 @@
 // 組み立てと主ループ。ロジックは core/ と services/ にあり、ここは配線だけ。
 import { createTimer } from './core/timer.js';
 import { loadSettings, saveSettings, toDurations } from './core/settings.js';
-import { dueNotifications, notifiedKey, loadNotified, saveNotified } from './core/schedule.js';
+import { loadNotified, saveNotified } from './core/schedule.js';
+import { dueDepartures } from './core/departure.js';
+import { loadMessageData, sendMessageOp, shouldShowMessage } from './services/message.js';
 import { validateReminder, loadReminders, saveReminders, dueReminders, reminderKey, MAX_REMINDERS } from './core/reminders.js';
 import { jstDayStart } from './core/week.js';
 import {
@@ -22,7 +24,7 @@ import { createDimmer } from './ui/dim.js';
 import {
   renderHome, renderWeek, renderWeather, renderTimer, renderTabs, renderSettings, readSettingsForm,
   renderPowerStatus, renderReminderList, renderReminderErrors, readReminderForm, resetReminderForm,
-  renderPacking, renderPackingError, ADD_CHOICE, renderHomePoints, renderPoints,
+  renderPacking, renderPackingError, ADD_CHOICE, renderHomePoints, renderPoints, renderMessage,
 } from './ui/views.js';
 import { formatEventTime, formatClock } from './ui/format.js';
 
@@ -35,7 +37,7 @@ const POWER_CHECK_MS = 60000;
 const HEARTBEAT_MS = 10 * 60000;
 const BATTERY_WAIT_MS = 10000;
 const POWER_BUSY_LIMIT_MS = 90000;
-const SCREENS = ['home', 'week', 'packing', 'points', 'weather', 'settings', 'timer'];
+const SCREENS = ['home', 'week', 'packing', 'points', 'message', 'weather', 'settings', 'timer'];
 const demo = new URLSearchParams(location.search).has('demo');
 
 function memoryStorage(initial = {}) {
@@ -284,6 +286,53 @@ const toPoints = (text) => {
   return /^[+-]?\d+$/.test(normalized) ? Number(normalized) : NaN;
 };
 
+// ---- 伝言 ----
+const MESSAGE_REFRESH_MS = 30000;
+let messageView = null;
+let messageDismissed = null; // この端末で「読んだ」を押した伝言
+let messageReadPending = null; // 中継に届いていない「読んだ」
+let messageStatus = '';
+let messageBusy = false;
+let messageFetching = false;
+let messageVersion = 0; // 古い読み込みで表示を戻さないための番号
+let nextMessageAt = 0;
+
+const messageVisible = () => shouldShowMessage(messageView, now()) && messageView.message.id !== messageDismissed;
+
+async function messageTick() {
+  if (demo || !settings.relayUrl || messageFetching || messageBusy || document.visibilityState !== 'visible' || now() < nextMessageAt) return;
+  messageFetching = true;
+  nextMessageAt = now() + MESSAGE_REFRESH_MS;
+  const version = messageVersion;
+  try {
+    if (messageReadPending) {
+      const sent = await sendMessageOp(settings, { op: 'read', id: messageReadPending }, timedFetch);
+      if (sent.ok || sent.error === 'not_found') messageReadPending = null;
+    }
+    const view = await loadMessageData(settings, timedFetch);
+    if (version === messageVersion) messageView = view;
+  } catch (error) {
+    if (error.code === 'outdated' && currentScreen() === 'message') messageStatus = '中継が古いため使えません';
+  }
+  messageFetching = false;
+  frame();
+}
+
+async function sendMessage(text) {
+  if (messageBusy || demo || !text.trim()) return false;
+  messageBusy = true;
+  messageVersion += 1;
+  messageStatus = '送っています…';
+  frame();
+  const result = await sendMessageOp(settings, { op: 'send', text }, timedFetch);
+  messageBusy = false;
+  if (result.ok) messageView = { canSend: result.canSend, message: result.message };
+  messageStatus = result.ok ? '送りました' : '送れたか分かりません。下の「最後の伝言」を確かめてください';
+  nextMessageAt = result.ok ? now() + MESSAGE_REFRESH_MS : 0;
+  frame();
+  return result.ok;
+}
+
 // ---- 通知 ----
 let flashTimeout = 0;
 function flash(kind) {
@@ -349,7 +398,7 @@ async function requestWakeLock() {
   wakeLockPending = false;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { requestWakeLock(); nextPackingSyncAt = 0; nextPointsAt = 0; frame(); refreshDue(); }
+  if (document.visibilityState === 'visible') { requestWakeLock(); nextPackingSyncAt = 0; nextPointsAt = 0; nextMessageAt = 0; frame(); refreshDue(); }
 });
 
 // ---- 電池と充電の自動制御 ----
@@ -483,6 +532,8 @@ function applyScreen() {
   lastInteraction = now();
   if (screen === 'packing') nextPackingSyncAt = 0;
   if (screen === 'points' || screen === 'home') nextPointsAt = 0;
+  if (screen === 'message') nextMessageAt = 0;
+  messageStatus = '';
   pointsStatus = '';
   renderTabs(document, screen);
   if (screen === 'settings') {
@@ -521,7 +572,11 @@ document.getElementById('settings-form').addEventListener('submit', (event) => {
     pointsView = null;
     pointsOutdated = false;
     pointsStatus = '';
+    messageVersion += 1;
+    messageView = null;
+    messageReadPending = null;
   }
+  nextMessageAt = 0;
   nextPointsAt = 0;
   settings = result.settings;
   nextPackingSyncAt = 0;
@@ -690,6 +745,19 @@ document.getElementById('pt-add').addEventListener('submit', async (event) => {
   if (ok) form.reset();
 });
 
+// ---- 伝言の操作 ----
+document.getElementById('msg-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (await sendMessage(form.elements.text.value)) form.reset();
+});
+document.getElementById('msg-read').addEventListener('click', () => {
+  messageDismissed = messageView.message.id;
+  messageReadPending = messageDismissed;
+  nextMessageAt = 0;
+  frame();
+});
+
 // ---- データの更新 ----
 // 成功したら30分後、失敗したら1分後から間隔を倍にしながら取り直す
 const feeds = [weatherSource, calendarSource].map((source) => ({ source, failures: 0, nextAt: 0, busy: false, again: false }));
@@ -745,11 +813,23 @@ function frame() {
 
   const calendar = calendarSource.current();
   guarded(() => {
-    const due = dueNotifications(calendar.data ?? [], nowMs, settings.notifyLeadMin * 60000, notified);
+    const due = dueDepartures(calendar.data ?? [], nowMs, { prepareMin: settings.prepareLeadMin, departMin: settings.notifyLeadMin }, notified);
     if (due.length === 0) return;
-    remember(due.map(notifiedKey), nowMs);
-    notifier.notify('event');
-    showToast(`まもなく ${formatEventTime(due[0], nowMs)} ${due.map((e) => e.title).join('、')}`);
+    remember(due.flatMap((d) => d.keys), nowMs);
+    // 出発と準備が重なったときは、先頭の出発を優先する
+    const [{ stage, events }] = due;
+    notifier.notify(stage);
+    const call = stage === 'depart' ? 'もうすぐ出発なのだ' : 'そろそろ準備なのだ';
+    showToast(`${call}　${formatEventTime(events[0], nowMs)} ${events.map((e) => e.title).join('、')}`);
+  });
+
+  guarded(() => {
+    if (!messageVisible()) return;
+    const { id, atMs } = messageView.message;
+    const key = `msg:${id}@${atMs}`;
+    if (notified.has(key)) return;
+    remember([key], nowMs);
+    notifier.notify('message');
   });
 
   guarded(() => {
@@ -768,12 +848,16 @@ function frame() {
     const night = settings.nightEnabled && isNight(nowMs, settings.nightStart, settings.nightEnd);
     document.body.classList.toggle('night', night);
     dimmer.setAfter(night ? NIGHT_DIM_MS : settings.dimAfterMin * 60000);
-    dimmer.hold(snap.status === 'running' || !toast.hidden);
+    dimmer.hold(snap.status === 'running' || !toast.hidden || messageVisible());
     dimmer.tick();
   });
 
   const screen = document.body.dataset.screen;
   guarded(() => { document.querySelector('#tabs [data-tab=points]').hidden = currentPoints().data?.canEdit !== true; });
+  guarded(() => {
+    document.querySelector('#tabs [data-tab=message]').hidden = messageView?.canSend !== true;
+    renderMessage(document, { view: messageView, overlay: messageVisible(), nowMs, status: messageStatus, busy: messageBusy });
+  });
   const totalMs = phaseTotalMs(snap.phase);
   if (screen === 'home') {
     guarded(() => renderHome(document, { nowMs, weather: weatherSource.current(), calendar, timer: snap, totalMs, settings, battery }));
@@ -797,7 +881,7 @@ function frame() {
 updateSoundHint();
 if (!demo) {
   // 最初の描画より先に周期処理を始める（描画が失敗しても時計と再取得が動くように）
-  setInterval(() => { frame(); refreshDue(); guarded(powerTick); packingSyncTick(); pointsTick(); }, 1000);
+  setInterval(() => { frame(); refreshDue(); guarded(powerTick); packingSyncTick(); pointsTick(); messageTick(); }, 1000);
   refreshAll();
   requestWakeLock();
   startBattery();
