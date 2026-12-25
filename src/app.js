@@ -345,7 +345,11 @@ const reader = createReader({
   audio: new Audio(),
   makeSpeech: (text) => requestSpeech(toZunda(text), { fetchFn: timedFetch, wait }),
   wait,
-  onState: (state) => { messageVoice = state; },
+  onState: (state) => {
+    messageVoice = state;
+    // 読めなかったときだけ、代わりに通知音で知らせる
+    if (!['making', 'loading', 'playing', 'stopped'].includes(state)) notifier.notify('message');
+  },
 });
 let flashTimeout = 0;
 function flash(kind) {
@@ -848,10 +852,14 @@ function frame() {
     const key = `msg:${id}@${atMs}`;
     if (notified.has(key)) return;
     remember([key], nowMs);
-    notifier.notify('message');
-    // 音を出せない間は、文章を外部の音声サービスに送らない
-    if (notifier.isUnlocked()) reader.read(text);
-    else messageVoice = 'locked';
+    if (notifier.isUnlocked()) {
+      flash('message');
+      reader.read(text);
+    } else {
+      // 音を出せない間は、文章を外部の音声サービスに送らない
+      notifier.notify('message');
+      messageVoice = 'locked';
+    }
   });
 
   guarded(() => {
