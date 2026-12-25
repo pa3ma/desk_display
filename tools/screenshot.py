@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "out"
 PORT = 8765
-SCREENS = {"home": "", "week": "#week", "packing": "#packing", "points": "#points", "weather": "#weather", "timer": "#timer", "settings": "#settings"}
+SCREENS = {"home": "", "home-evening": "&at=evening", "week": "#week", "packing": "#packing", "points": "#points", "weather": "#weather", "timer": "#timer", "settings": "#settings"}
 SIZES = [(1280, 800), (800, 1280), (600, 960)]
 
 

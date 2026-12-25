@@ -46,6 +46,7 @@
     <section class="agenda" aria-label="次の予定">
       <ul class="events" id="c-events"></ul>
       <p class="message" id="c-message"></p>
+      <a class="tomorrow" id="home-tomorrow" href="#packing" aria-label="明日の予定と持ち物。持ち物を開く" hidden></a>
       <p class="status" id="c-status"></p>
     </section>
   </main>
@@ -172,6 +173,7 @@
           <label>中継URL<input name="relayUrl" type="password" autocomplete="new-password" spellcheck="false"><span class="error" data-error="relayUrl"></span></label>
           <label>出発の声かけ（予定の何分前）<input name="notifyLeadMin" inputmode="numeric"><span class="error" data-error="notifyLeadMin"></span></label>
           <label>準備の声かけ（予定の何分前・0は知らせない）<input name="prepareLeadMin" inputmode="numeric"><span class="error" data-error="prepareLeadMin"></span></label>
+          <label>明日の予定と持ち物をホームに出し始める時刻（空欄は出さない）<input name="tomorrowStart" type="time"><span class="error" data-error="tomorrowStart"></span></label>
         </fieldset>
 
         <fieldset>

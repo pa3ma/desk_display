@@ -5,10 +5,10 @@ import {
   formatWeekHead, formatRain, formatStamp,
 } from './format.js';
 import { weatherLabel, nextHours, rainNotice } from '../services/weather.js';
-import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
+import { tomorrowCard, nextEvents } from '../core/tomorrow.js';
 import { personNames } from '../core/settings.js';
 import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions, summarizeRows } from '../core/packing.js';
 
@@ -79,9 +79,62 @@ export function renderBar(el, { remainingMs, totalMs, status }) {
   setAttr(el, 'data-paused', String(status === 'paused'));
 }
 
+// ---------- 明日のカード（ホーム） ----------
+const TOMORROW_MAX_ITEMS = 8;
+
+function tomorrowTime(event, dayEndMs) {
+  if (event.allDay || (event.started && event.endMs >= dayEndMs)) return '終日';
+  return event.started ? `〜${formatClock(event.endMs)}` : formatClock(event.startMs);
+}
+
+// 予定の下に出す持ち物の行: [だれの分か（2人ともなら空）, 持ち物の名前]
+function missingLines({ missing }, people) {
+  const join = (names) => names.slice(0, TOMORROW_MAX_ITEMS).join('、')
+    + (names.length > TOMORROW_MAX_ITEMS ? ` ほか${names.length - TOMORROW_MAX_ITEMS}点` : '');
+  return [['2人とも', missing.both], [people[0], missing.c1], [people[1], missing.c2]]
+    .filter(([, names]) => names.length > 0)
+    .map(([who, names]) => [who, join(names)]);
+}
+
+function renderTomorrow(root, card, nowMs, people) {
+  const box = byId(root, 'home-tomorrow');
+  setHidden(box, card === null);
+  setAttr(root.body, 'data-tomorrow', String(card !== null));
+  if (card === null) return;
+  const dayStartMs = weekDays(nowMs, 2)[1].startMs;
+  const dayEndMs = weekDays(nowMs, 3)[2].startMs;
+  const model = {
+    date: formatDate(dayStartMs),
+    events: card.events.map((e) => ({
+      time: tomorrowTime(e, dayEndMs), title: e.title, lines: missingLines(e, people),
+      note: e.started || e.left > 0 ? '' : e.total > 0 ? '✓ 持ち物はそろっています' : '持ち物は入っていません',
+    })),
+    more: card.more,
+  };
+  setChildren(box, JSON.stringify(model), () => {
+    const out = [make(root, 'p', 'tm-head', `明日　${model.date}`)];
+    if (model.events.length === 0) out.push(make(root, 'p', 'tm-note', '明日の予定はありません'));
+    for (const event of model.events) {
+      const item = make(root, 'div', 'tm-event');
+      const line = make(root, 'p', 'tm-line');
+      line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
+      item.append(line);
+      for (const [who, names] of event.lines) {
+        const missing = make(root, 'p', 'tm-missing');
+        missing.append(make(root, 'span', 'tm-who', `まだ（${who}）`), names);
+        item.append(missing);
+      }
+      if (event.note !== '') item.append(make(root, 'p', 'tm-note', event.note));
+      out.push(item);
+    }
+    if (model.more > 0) out.push(make(root, 'p', 'tm-note', `ほか${model.more}件の予定`));
+    return out;
+  });
+}
+
 // ---------- ホーム ----------
 export function renderHome(root, state) {
-  const { nowMs, timer, totalMs, weather, calendar, settings, battery } = state;
+  const { nowMs, timer, totalMs, weather, calendar, settings, battery, packing } = state;
   setText(byId(root, 'home-date'), formatDate(nowMs));
   setText(byId(root, 'home-clock'), formatClock(nowMs));
 
@@ -121,16 +174,20 @@ export function renderHome(root, state) {
     setChildren(list, 'none', () => []);
     setText(byId(root, 'c-status'), '');
     setText(byId(root, 'c-message'), calMessage);
+    renderTomorrow(root, null, nowMs, []);
     return;
   }
-  const events = upcomingEvents(calendar.data, nowMs, 2);
+  const card = tomorrowCard({ events: calendar.data, packing, nowMs, start: settings.tomorrowStart });
+  renderTomorrow(root, card, nowMs, personNames(settings));
+  const { events, cardFirst } = nextEvents(calendar.data, card, nowMs);
+  setAttr(list.parentElement, 'data-card-first', String(cardFirst));
   const rows = events.map((e) => [formatEventTime(e, nowMs), e.title]);
   setChildren(list, JSON.stringify(rows), () => rows.map(([time, title]) => {
     const li = make(root, 'li');
     li.append(make(root, 'span', 'e-time', time), make(root, 'span', 'e-title', title));
     return li;
   }));
-  setText(byId(root, 'c-message'), events.length === 0 ? 'このあとの予定はありません' : '');
+  setText(byId(root, 'c-message'), events.length > 0 || (card && card.events.length > 0) ? '' : 'このあとの予定はありません');
   setText(byId(root, 'c-status'), statusLine(calendar));
 }
 
@@ -475,7 +532,7 @@ export function renderTabs(root, screen) {
 
 // ---------- 設定 ----------
 const TEXT_FIELDS = [
-  'latitude', 'longitude', 'relayUrl', 'notifyLeadMin', 'prepareLeadMin', 'workMin', 'shortBreakMin', 'longBreakMin',
+  'latitude', 'longitude', 'relayUrl', 'notifyLeadMin', 'prepareLeadMin', 'tomorrowStart', 'workMin', 'shortBreakMin', 'longBreakMin',
   'cyclesBeforeLong', 'dimAfterMin', 'nightStart', 'nightEnd', 'plugLow', 'plugHigh', 'personA', 'personB',
 ];
 const CHECK_FIELDS = ['nightEnabled', 'plugEnabled'];
