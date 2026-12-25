@@ -950,6 +950,66 @@ def run_message_voice(browser):
         page.context.close()
 
 
+# ------------------------------------------------------------------ 明日のカード（夕方からホームに出す）
+def run_tomorrow(browser):
+    events = [
+        {"id": "t0", "title": "今夜の打ち合わせ", "start": "2026-11-12T10:00:00.000Z", "end": "2026-11-12T11:00:00.000Z", "allDay": False},
+        {"id": "t1", "title": "練習試合", "start": "2026-11-13T00:00:00.000Z", "end": "2026-11-13T03:00:00.000Z", "allDay": False},
+        {"id": "t2", "title": "歯医者", "start": "2026-11-13T07:00:00.000Z", "end": "2026-11-13T08:00:00.000Z", "allDay": False},
+    ]
+    start_ms = 1794528000000  # 2026-11-13 09:00 (JST)
+    packing = {"options": ["水筒", "タオル", "シューズ"], "lists": {"t1": {"startMs": start_ms, "rows": [
+        {"item": "水筒", "count": 1, "c1": False, "c2": False}, {"item": "タオル", "count": 2, "c1": True, "c2": False}]}}}
+    page, state, errors = new_page(browser, start="2026-11-12T16:59:30+09:00", settings={"personA": "太郎", "personB": "花子"}, events=events,
+                                   storage={"desk.packing": json.dumps(packing)})
+    page.set_viewport_size({"width": 800, "height": 1280})
+    open_app(page)
+    check("明日のカード: 17時より前は出ない", not page.is_visible("#home-tomorrow"))
+    check("明日のカード: 17時より前は、次の予定に明日の予定が出る", "練習試合" in page.inner_text("#c-events"))
+    page.clock.run_for(40000)
+    page.wait_for_selector("#home-tomorrow", state="visible")
+    text = page.inner_text("#home-tomorrow")
+    check("明日のカード: 17時から明日の予定が出る", "09:00" in text and "練習試合" in text and "歯医者" in text and "今夜" not in text, text)
+    missing = page.locator(".tm-missing").all_inner_texts()
+    check("明日のカード: まだの持ち物だけが、だれの分か分かる形で出る",
+          len(missing) == 2 and "水筒" in missing[0] and "2人とも" in missing[0] and "タオル×2" in missing[1] and "花子" in missing[1], str(missing))
+    check("明日のカード: 持ち物のない予定はそう出る", "持ち物は入っていません" in text, text)
+    check("明日のカード: 次の予定には明日の予定を重ねない",
+          "今夜の打ち合わせ" in page.inner_text("#c-events") and "練習試合" not in page.inner_text("#c-events"))
+    page.click("#home-tomorrow")
+    page.wait_for_function("document.body.dataset.screen === 'packing'")
+    check("明日のカード: タップすると、明日の予定の表が開いた持ち物の画面になる",
+          page.locator(".pack-table").count() == 2 and page.locator(".pack-toggle[aria-expanded=false]").count() == 1)
+    for box in page.locator(".pack-table").first.locator("input[type=checkbox]").all():
+        box.check()
+    go(page, "home")
+    page.clock.run_for(1500)
+    text = page.inner_text("#home-tomorrow")
+    check("明日のカード: 全部チェックすると、そろったと出る", "持ち物はそろっています" in text and page.locator(".tm-missing").count() == 0, text)
+    go(page, "settings")
+    page.fill("#settings-form [name=tomorrowStart]", "")
+    page.click("#settings-form button[type=submit]")
+    go(page, "home")
+    page.clock.run_for(1500)
+    check("明日のカード: 時刻を空欄にすると出ない", not page.is_visible("#home-tomorrow"))
+    check("明日のカード: エラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = new_page(browser, start="2026-11-12T18:00:00+09:00", settings={}, events=[])
+    open_app(page)
+    check("明日のカード: 予定がない日はそう出る", "明日の予定はありません" in page.inner_text("#home-tomorrow"))
+    page.context.close()
+
+    long_title = [{"id": "t1", "title": "とても長い題名の予定" * 8, "start": "2026-11-13T00:00:00.000Z", "end": "2026-11-13T03:00:00.000Z", "allDay": False},
+                  {"id": "t2", "title": "あさっての予定", "start": "2026-11-14T00:00:00.000Z", "end": "2026-11-14T03:00:00.000Z", "allDay": False}]
+    page, state, errors = new_page(browser, start="2026-11-12T18:00:00+09:00", settings={}, events=long_title)
+    open_app(page)
+    box = lambda sel: page.locator(sel).bounding_box()
+    check("明日のカード(横置き): 長い題名でも左の列に収まる", box("#home-tomorrow")["x"] + box("#home-tomorrow")["width"] <= 640, str(box("#home-tomorrow")))
+    check("明日のカード: 今日の予定がなければ、明日より後の予定の上に出る", box("#home-tomorrow")["y"] < box("#c-events .e-title")["y"])
+    page.context.close()
+
+
 def main() -> int:
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1"],
@@ -962,7 +1022,7 @@ def main() -> int:
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
                              run_packing_packages, run_points, run_person_names,
-                             run_message, run_message_voice):
+                             run_message, run_message_voice, run_tomorrow):
                 scenario(browser)
             browser.close()
     finally:

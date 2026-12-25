@@ -102,11 +102,23 @@ body[data-screen="message"] #screen-message { display: block; overflow-y: auto; 
 .bar-phase { font-size: 3.2vmin; }
 .bar-time { font-size: 6vmin; font-weight: 700; text-align: right; }
 
-.agenda { grid-area: agenda; border-top: 1px solid var(--line); padding-top: 2vmin; align-self: start; }
+.agenda { grid-area: agenda; border-top: 1px solid var(--line); padding-top: 2vmin; align-self: start; min-width: 0; display: flex; flex-direction: column; }
 .events { display: grid; grid-template-columns: max-content 1fr; column-gap: 3vmin; row-gap: 0.6vmin; align-items: baseline; font-size: 4vmin; }
 .events li { display: contents; }
 .events .e-time { color: var(--amber); }
 .events .e-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 明日のカード（夕方から。タップで持ち物を開く） */
+.tomorrow { display: block; margin: 1.6vmin 0; padding: 1.4vmin 2.4vmin 1.8vmin; border-radius: 1.4vmin; background: rgba(0, 0, 0, 0.22); border-left: 0.8vmin solid var(--amber); }
+.agenda[data-card-first="true"] .tomorrow { order: -1; margin-top: 0; }
+.tm-head { font-size: 2.8vmin; color: var(--muted); }
+.tm-event + .tm-event { margin-top: 1vmin; padding-top: 1vmin; border-top: 1px solid var(--faint); }
+.tm-line { display: flex; gap: 2.4vmin; align-items: baseline; font-size: 4vmin; line-height: 1.4; }
+.tm-line .e-time { flex: none; color: var(--amber); }
+.tm-line .e-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-missing { font-size: 3.2vmin; line-height: 1.4; overflow-wrap: anywhere; }
+.tm-who { margin-right: 1.4vmin; font-weight: 700; color: #ffb4a2; }
+.tm-note { font-size: 3vmin; color: var(--muted); }
 
 /* ---------- 予定（今日から1か月を日ごとに縦に並べる。縦にスクロール） ---------- */
 .week-days > li {
@@ -355,6 +367,8 @@ body[data-points="true"] .home-weather { padding-top: 4vmin; }
   body[data-points="true"] .score-board { border-top: 0; align-self: start; }
   body[data-points="true"] .score-items { grid-template-columns: 1fr; }
   body[data-points="true"] .battery { top: auto; bottom: 1vmin; right: auto; left: var(--pad); }
+  /* 明日のカードと重ならないよう、左の列の右上に置く */
+  body[data-points="true"][data-tomorrow="true"] .battery { top: var(--pad); bottom: auto; left: auto; right: calc(50% + 2.5vmin); }
 }
 
 /* 伝言 */

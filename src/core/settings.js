@@ -6,7 +6,7 @@ const RELAY_PREFIX = 'https://script.google.com/';
 
 export const DEFAULTS = Object.freeze({
   latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
-  longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
+  longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, tomorrowStart: '17:00', dimAfterMin: 5,
   nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
   plugEnabled: false, plugLow: 35, plugHigh: 80, personA: '', personB: '',
 });
@@ -63,6 +63,11 @@ function validate(input) {
     else settings[field] = input[field];
   }
   settings.nightEnabled = toBool(input.nightEnabled);
+
+  // 空欄は「明日のカードを出さない」
+  const tomorrowStart = input.tomorrowStart ?? DEFAULTS.tomorrowStart;
+  if (tomorrowStart !== '' && !isTimeText(tomorrowStart)) errors.tomorrowStart = '時刻は 17:00 の形で入力してください（空欄は出さない）';
+  else settings.tomorrowStart = tomorrowStart;
 
   const low = toNumber(input.plugLow), high = toNumber(input.plugHigh);
   if (!intInRange(low, 20, 50)) errors.plugLow = '20〜50 の整数で入力してください';

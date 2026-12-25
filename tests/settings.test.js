@@ -6,7 +6,7 @@ import { fakeStorage } from './helpers.js';
 test('DEFAULTS は仕様の既定値', () => {
   assert.deepEqual(DEFAULTS, {
     latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
-    longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
+    longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, tomorrowStart: '17:00', dimAfterMin: 5,
     nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
     plugEnabled: false, plugLow: 35, plugHigh: 80, personA: '', personB: '',
   });
@@ -122,4 +122,14 @@ test('saveSettings: 名前は6文字まで', () => {
   assert.equal(saveSettings(storage, { ...DEFAULTS, personA: '一二三四五六' }).ok, true);
   const r = saveSettings(storage, { ...DEFAULTS, personA: '一二三四五六七' });
   assert.equal(r.ok, false); assert.ok(r.errors.personA);
+});
+
+test('tomorrowStart: 時刻か空欄（出さない）だけを受け付ける', () => {
+  const save = (tomorrowStart) => saveSettings(fakeStorage(), { ...DEFAULTS, tomorrowStart });
+  assert.equal(save('18:30').settings.tomorrowStart, '18:30');
+  assert.equal(save('').settings.tomorrowStart, '');
+  assert.ok(save('25:00').errors.tomorrowStart);
+  const storage = fakeStorage();
+  saveSettings(storage, { ...DEFAULTS, tomorrowStart: '' });
+  assert.equal(loadSettings(storage).tomorrowStart, '');
 });

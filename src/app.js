@@ -8,6 +8,7 @@ import { loadMessageData, sendMessageOp, shouldShowMessage } from './services/me
 import { requestSpeech } from './services/speech.js';
 import { validateReminder, loadReminders, saveReminders, dueReminders, reminderKey, MAX_REMINDERS } from './core/reminders.js';
 import { jstDayStart } from './core/week.js';
+import { tomorrowEvents } from './core/tomorrow.js';
 import {
   loadPacking, savePacking, addOption, addOptionToRow, removeOption, addRow, setRowItem, setRowCheck, setRowCount,
   removeRow, prunePacking, savePackage, applyPackage, rowsFor,
@@ -60,7 +61,8 @@ function deviceStorage() {
 }
 
 // ---- デモ表示（?demo=1）: 通信せず、固定の時刻とサンプルで描く。画面確認用 ----
-const DEMO_NOW = Date.parse('2026-11-12T14:05:00+09:00');
+// ?demo=1&at=evening は、明日のカードが出る夕方の画面
+const DEMO_NOW = Date.parse(new URLSearchParams(location.search).get('at') === 'evening' ? '2026-11-12T18:05:00+09:00' : '2026-11-12T14:05:00+09:00');
 function demoData() {
   const H = 3600e3;
   const base = Date.parse('2026-11-12T00:00:00+09:00');
@@ -568,6 +570,11 @@ document.getElementById('t-toggle').addEventListener('click', () => {
 document.getElementById('t-reset').addEventListener('click', () => { timer.reset(); frame(); });
 document.getElementById('t-skip').addEventListener('click', () => { timer.skip(); frame(); });
 
+// 明日のカードから持ち物を開いたときは、明日の予定の表を開いておく
+document.getElementById('home-tomorrow').addEventListener('click', () => {
+  for (const event of tomorrowEvents(calendarSource.current().data ?? [], now())) packingOpen.add(event.id);
+});
+
 document.getElementById('settings-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const input = readSettingsForm(document);
@@ -872,7 +879,7 @@ function frame() {
   });
   const totalMs = phaseTotalMs(snap.phase);
   if (screen === 'home') {
-    guarded(() => renderHome(document, { nowMs, weather: weatherSource.current(), calendar, timer: snap, totalMs, settings, battery }));
+    guarded(() => renderHome(document, { nowMs, weather: weatherSource.current(), calendar, timer: snap, totalMs, settings, battery, packing }));
     guarded(() => renderHomePoints(document, { points: currentPoints(), settings, outdated: pointsOutdated }));
   } else if (screen === 'week') {
     guarded(() => renderWeek(document, { nowMs, calendar, reminders, settings }));
