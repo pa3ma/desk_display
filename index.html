@@ -36,6 +36,13 @@
       <span class="bar-time" id="bar-time"></span>
     </a>
 
+    <section class="score-board" id="home-points" aria-label="得点" hidden>
+      <ul class="scores" id="p-scores"></ul>
+      <ul class="score-items" id="p-items" aria-label="得点項目"></ul>
+      <ol class="score-history" id="p-history" aria-label="最近の記録"></ol>
+      <p class="message" id="p-message"></p>
+    </section>
+
     <section class="agenda" aria-label="次の予定">
       <ul class="events" id="c-events"></ul>
       <p class="message" id="c-message"></p>
@@ -76,6 +83,30 @@
           </div>
         </form>
       </section>
+    </div>
+  </main>
+
+  <!-- 得点の操作（スマホ用の中継URLを入れた端末だけで使える） -->
+  <main id="screen-points" class="screen">
+    <div class="points-inner">
+      <h1>得点をつける</h1>
+      <p class="message" id="pt-message"></p>
+      <p class="pt-status" id="pt-status" role="status"></p>
+      <div id="pt-body">
+        <div id="pt-award"></div>
+
+        <h2>最近の記録</h2>
+        <ol class="pt-history" id="pt-history"></ol>
+
+        <h2>得点項目の設定</h2>
+        <p class="help">点数はプラスもマイナスも入れられます（−99〜99、0以外）。</p>
+        <ul class="pt-items" id="pt-items"></ul>
+        <form id="pt-add" class="pt-item" novalidate>
+          <input name="title" maxlength="20" autocomplete="off" placeholder="新しい項目" aria-label="新しい項目の名前">
+          <input name="points" inputmode="text" autocomplete="off" placeholder="点" aria-label="新しい項目の点数">
+          <button type="submit">追加</button>
+        </form>
+      </div>
     </div>
   </main>
 
@@ -199,6 +230,7 @@
     <a href="#home" data-tab="home">ホーム</a>
     <a href="#week" data-tab="week">予定</a>
     <a href="#packing" data-tab="packing">持ち物</a>
+    <a href="#points" data-tab="points" hidden>得点</a>
     <a href="#weather" data-tab="weather">天気</a>
     <a href="#settings" data-tab="settings">設定</a>
   </nav>

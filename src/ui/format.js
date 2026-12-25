@@ -43,6 +43,12 @@ export function formatEventTime(event, nowMs) {
   return `${p.month}/${p.day} ${time}`;
 }
 
+// 記録の日時。例: 12/25 14:05
+export function formatStamp(ms) {
+  const p = parts(ms);
+  return `${p.month}/${p.day} ${formatClock(ms)}`;
+}
+
 export function formatUpdated(ms) {
   return ms === null || ms === undefined ? '未取得' : `${formatClock(ms)} 更新`;
 }

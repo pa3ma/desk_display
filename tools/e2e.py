@@ -693,6 +693,118 @@ def run_recovery_and_touch(browser):
     page.context.close()
 
 
+# ------------------------------------------------------------------ 得点
+def points_page(browser, *, can_edit, items=None, outdated=False, size=None):
+    page, state, errors = new_page(browser, settings={})
+    if size:
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+    data = {"items": items or [{"id": "d1", "title": "良いことをした", "points": 1}, {"id": "d3", "title": "悪いことをした", "points": -1}],
+            "scores": [3, -2],
+            "history": [{"id": f"h{i}", "who": i % 2, "title": "言われても行動できなかった", "points": -1,
+                         "atMs": 1794441600000 - i * 3600000} for i in range(5)]}
+    state.update(posts=[], post="ok", data=data)
+
+    def on_points(route):
+        if "action=points" not in route.request.url:
+            route.fallback()
+            return
+        if outdated:
+            body = {"error": "bad_request"}
+        elif route.request.method == "POST":
+            op = json.loads(route.request.post_data)
+            state["posts"].append(op)
+            if state["post"] == "down":
+                route.abort()
+                return
+            if op["op"] == "award":
+                item = next(i for i in data["items"] if i["id"] == op["itemId"])
+                data["scores"][op["who"]] += item["points"]
+            if op["op"] == "use":
+                data["scores"][op["who"]] = 0
+            if op["op"] == "item_add":
+                data["items"].append({"id": "i9", "title": op["title"], "points": op["points"]})
+            body = {"ok": True, "canEdit": can_edit, "data": data}
+        else:
+            body = {"ok": True, "canEdit": can_edit, "data": data}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    page.route("https://script.google.com/**", on_points)
+    open_app(page)
+    page.clock.run_for(2000)
+    page.wait_for_timeout(300)
+    return page, state, errors
+
+
+def run_points(browser):
+    page, state, errors = points_page(browser, can_edit=False)
+    check("得点(タブレット): 2人の得点を表示", page.locator(".score-value").all_inner_texts() == ["3", "\u22122"])
+    check("得点(タブレット): 項目一覧と記録5件", page.locator("#p-items li").count() == 2 and page.locator("#p-history li").count() == 5)
+    check("得点(タブレット): ホームに操作ボタンがない", page.locator("#home-points button, #home-points input").count() == 0)
+    check("得点(タブレット): 得点タブが出ない", not page.is_visible("#tabs [data-tab=points]"))
+    page.evaluate("location.hash = '#points'")
+    page.wait_for_timeout(200)
+    check("得点(タブレット): 直接開いても操作できない", not page.is_visible("#pt-body") and "記録できません" in page.inner_text("#pt-message"))
+    state["data"]["scores"] = [10, 0]
+    page.evaluate("location.hash = '#home'")
+    page.clock.run_for(61000)
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("得点(タブレット): 1分ほどで他の端末の操作が出る", page.locator(".score-value").all_inner_texts() == ["10", "0"])
+    check("得点(タブレット): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=True, size=(390, 844))
+    go(page, "points")
+    page.locator(".pt-person").nth(1).locator(".pt-give").first.click()
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("得点(スマホ): 押した人と項目を送る", state["posts"] == [{"op": "award", "who": 1, "itemId": "d1"}], str(state["posts"]))
+    check("得点(スマホ): 合計がすぐ変わる", "\u22121点" in page.locator(".pt-person h2").nth(1).inner_text())
+    asked = []
+    answer = {"ok": False}
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept() if answer["ok"] else d.dismiss()))
+    use = page.locator("[data-action=use]").first
+    use.click()
+    page.wait_for_timeout(200)
+    check("得点(スマホ): 使う前に確認し、やめると送らない", asked == ["3710の3点を使って0点にしますか？"] and len(state["posts"]) == 1, str(asked))
+    answer["ok"] = True
+    use.click()
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("得点(スマホ): 使うとその人だけ0点になる", state["posts"][-1] == {"op": "use", "who": 0, "score": 3}
+          and "3710　0点" in page.locator(".pt-person h2").first.inner_text() and "KND　\u22121点" in page.locator(".pt-person h2").nth(1).inner_text())
+    check("得点(スマホ): 0点では使うボタンを押せない", use.is_disabled())
+    page.fill("#pt-add [name=title]", "手伝い")
+    page.fill("#pt-add [name=points]", "２")
+    page.click("#pt-add button")
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("得点(スマホ): 全角の点数で項目を追加", state["posts"][-1] == {"op": "item_add", "title": "手伝い", "points": 2}, str(state["posts"]))
+    check("得点(スマホ): 追加後に入力欄が空になる", page.input_value("#pt-add [name=title]") == "")
+    page.locator(".pt-items [name=title]").first.fill("書きかけ")
+    page.clock.run_for(61000)
+    page.wait_for_timeout(300)
+    check("得点(スマホ): 自動更新で書きかけが消えない", page.locator(".pt-items [name=title]").first.input_value() == "書きかけ")
+    state["post"] = "down"
+    page.locator(".pt-give").first.click()
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("得点(スマホ): 失敗したら確かめるよう案内", "確かめて" in page.inner_text("#pt-status"), page.inner_text("#pt-status"))
+    check("得点(スマホ): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=True, outdated=True)
+    check("得点: 中継が古いときは更新を案内", "中継の更新" in page.inner_text("#p-message"), page.inner_text("#p-message"))
+    page.context.close()
+
+    many = [{"id": f"d{i}", "title": "言われても行動できなかった", "points": -99} for i in range(12)]
+    for size in ((800, 1280), (600, 960)):
+        page, state, errors = points_page(browser, can_edit=False, items=many, size=size)
+        fits = page.evaluate("(() => { const s = document.getElementById('screen-home'); return s.scrollHeight <= s.clientHeight + 1; })()")
+        check(f"得点: 項目12件でも {size[0]}x{size[1]} のホームに収まる", fits)
+        page.context.close()
+
+
 def main() -> int:
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1"],
@@ -704,7 +816,7 @@ def main() -> int:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
-                             run_packing_packages):
+                             run_packing_packages, run_points):
                 scenario(browser)
             browser.close()
     finally:

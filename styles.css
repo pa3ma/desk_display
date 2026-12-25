@@ -54,7 +54,7 @@ body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto
 
 /* ---------- 下端のタブ ---------- */
 #tabs {
-  flex: none; display: grid; grid-template-columns: repeat(5, 1fr);
+  flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   border-top: 1px solid var(--line); background: rgba(0, 0, 0, 0.18);
 }
 #tabs a {
@@ -289,3 +289,69 @@ body.dim #dim { opacity: var(--dim-level); pointer-events: auto; }
 
 .pack-sync { margin: 0 0 8px; font-size: 14px; opacity: 0.7; }
 .pack-sync:empty { display: none; }
+
+/* ---------- 得点（ホーム: 見るだけ） ---------- */
+body[data-screen="points"] #screen-points { display: block; overflow-y: auto; }
+.score-board { grid-area: points; min-width: 0; display: flex; flex-direction: column; gap: 1.4vmin; border-top: 1px solid var(--line); padding-top: 1.4vmin; }
+.score-board .message:empty { display: none; }
+.scores { display: grid; grid-template-columns: 1fr 1fr; gap: 2vmin; }
+.scores li { display: flex; align-items: baseline; justify-content: space-between; gap: 2vmin; padding: 0.4vmin 2.4vmin; border-radius: 1.4vmin; background: rgba(0, 0, 0, 0.22); }
+.score-name { font-size: 4vmin; color: var(--muted); }
+.score-value { font-size: 9vmin; font-weight: 700; line-height: 1.15; }
+.score-items { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3vmin; font-size: 2.8vmin; line-height: 1.4; }
+.score-items li, .score-history li { display: flex; align-items: baseline; gap: 1.4vmin; min-width: 0; }
+.si-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si-points { font-weight: 700; }
+[data-sign="plus"] .si-points { color: #9fe3b0; }
+[data-sign="minus"] .si-points { color: #ffb4a2; }
+.score-history { border-top: 1px solid var(--faint); padding-top: 0.8vmin; font-size: 3.2vmin; line-height: 1.5; }
+.sh-time { color: var(--amber); min-width: 6.4em; }
+.sh-name { min-width: 2.8em; }
+
+body[data-points="true"] #screen-home { grid-template-rows: auto 10vmin auto 1fr; grid-template-areas: "now weather" "bar bar" "points points" "agenda agenda"; row-gap: 1.8vmin; overflow-y: auto; }
+body[data-points="true"] .clock { font-size: 15vmin; }
+body[data-points="true"] .home-weather { padding-top: 4vmin; }
+
+/* ---------- 得点の操作（スマホ） ---------- */
+.points-inner { max-width: 62em; margin: 0 auto; padding-bottom: 6vmin; user-select: text; font-size: max(16px, 3vmin); }
+#screen-points h1 { font-size: max(22px, 5vmin); font-weight: 500; }
+#screen-points h2 { font-size: max(18px, 3.6vmin); font-weight: 500; margin: 3vmin 0 1.4vmin; }
+#screen-points .message, #screen-points .help { font-size: max(14px, 2.8vmin); }
+.pt-status { color: var(--amber); min-height: 1.5em; position: sticky; top: calc(-1 * var(--pad)); background: var(--ground); z-index: 1; }
+#pt-body[data-busy="true"] { opacity: 0.6; }
+.pt-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6vmin; }
+#screen-points button { font-size: max(15px, 3vmin); min-height: max(52px, 8vmin); min-width: 0; padding: 1vmin 2.4vmin; }
+.pt-head { display: flex; align-items: center; justify-content: space-between; gap: 2vmin; }
+#screen-points button:disabled { opacity: 0.4; }
+#screen-points .pt-small { white-space: nowrap; flex: none; }
+.pt-give[data-sign="plus"] { background: rgba(60, 160, 90, 0.35); }
+.pt-give[data-sign="minus"] { background: rgba(200, 80, 60, 0.35); }
+.pt-history li { display: flex; align-items: center; justify-content: space-between; gap: 2vmin; padding: 1vmin 0; border-bottom: 1px solid var(--faint); }
+.pt-item { display: grid; grid-template-columns: 1fr 4.5em auto auto; gap: 1.2vmin; align-items: center; margin-bottom: 1.4vmin; }
+.pt-item input { margin: 0; min-width: 0; min-height: max(52px, 8vmin); font-size: max(16px, 3vmin); }
+#pt-add { grid-template-columns: 1fr 4.5em auto; }
+
+@media (orientation: portrait) {
+  body[data-points="true"] #screen-home {
+    grid-template-columns: 1.1fr 1fr;
+    grid-template-rows: auto 9vmin auto 1fr;
+    grid-template-areas: "now weather" "bar bar" "points points" "agenda agenda";
+    row-gap: 1.8vmin;
+  }
+  body[data-points="true"] .now { padding-top: 0; }
+  body[data-points="true"] .clock { font-size: 17vmin; }
+  body[data-points="true"] .bar-strip { grid-template-columns: minmax(6em, auto) 1fr auto; grid-template-rows: auto; }
+  body[data-points="true"] .bar-strip .bar-phase { grid-column: auto; }
+}
+
+@media (orientation: landscape) {
+  body[data-points="true"] #screen-home {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto 12vmin 1fr;
+    grid-template-areas: "now points" "weather points" "bar points" "agenda points";
+  }
+  body[data-points="true"] .home-weather { padding-top: 0; }
+  body[data-points="true"] .score-board { border-top: 0; align-self: start; }
+  body[data-points="true"] .score-items { grid-template-columns: 1fr; }
+  body[data-points="true"] .battery { top: auto; bottom: 1vmin; right: auto; left: var(--pad); }
+}

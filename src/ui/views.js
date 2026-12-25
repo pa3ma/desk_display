@@ -2,14 +2,17 @@
 // 予定の題名など外から来た文字列は textContent でだけ入れる。
 import {
   formatClock, formatDate, formatRemaining, formatEventTime, formatUpdated, formatHour, phaseLabel,
-  formatWeekHead, formatRain,
+  formatWeekHead, formatRain, formatStamp,
 } from './format.js';
 import { weatherLabel, nextHours, rainNotice } from '../services/weather.js';
 import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
+import { PEOPLE } from '../services/points.js';
 import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions, summarizeRows } from '../core/packing.js';
+
+const signed = (n) => (n > 0 ? `+${n}` : String(n).replace('-', '−'));
 
 // もちものの選択肢の末尾にある「追加」。名前にはなり得ない値にしておく
 export const ADD_CHOICE = '\u0001';
@@ -538,4 +541,110 @@ export function resetReminderForm(root) {
   form.elements.title.value = '';
   for (const el of form.querySelectorAll('[name=weekday]')) el.checked = false;
   form.elements.time.value = '08:00';
+}
+
+// ---------- 得点（ホーム: 見るだけ） ----------
+export function renderHomePoints(root, { points, settings, outdated }) {
+  const box = byId(root, 'home-points');
+  setHidden(box, !settings.relayUrl);
+  // 得点を出すときは、ホームの並びを詰める
+  setAttr(root.body, 'data-points', String(Boolean(settings.relayUrl)));
+  if (!settings.relayUrl) return;
+  const data = points.data?.data;
+  setText(byId(root, 'p-message'), outdated ? '得点を使うには中継の更新が必要です' : data ? (points.error ? '得点を更新できません' : '') : points.error ? '得点を取得できません' : '得点を取得しています');
+
+  setChildren(byId(root, 'p-scores'), JSON.stringify(data?.scores ?? null), () => (data ? PEOPLE.map((name, i) => {
+    const li = make(root, 'li');
+    li.append(make(root, 'span', 'score-name', name), make(root, 'span', 'score-value', String(data.scores[i]).replace('-', '−')));
+    return li;
+  }) : []));
+  setChildren(byId(root, 'p-items'), JSON.stringify(data?.items ?? null), () => (data?.items ?? []).map((item) => {
+    const li = make(root, 'li');
+    li.dataset.sign = item.points > 0 ? 'plus' : 'minus';
+    li.append(make(root, 'span', 'si-title', item.title), make(root, 'span', 'si-points', signed(item.points)));
+    return li;
+  }));
+  setChildren(byId(root, 'p-history'), JSON.stringify(data?.history ?? null), () => (data?.history ?? []).map((entry) => {
+    const li = make(root, 'li');
+    li.dataset.sign = entry.points > 0 ? 'plus' : 'minus';
+    li.append(
+      make(root, 'span', 'sh-time', formatStamp(entry.atMs)),
+      make(root, 'span', 'sh-name', PEOPLE[entry.who]),
+      make(root, 'span', 'si-title', entry.title),
+      make(root, 'span', 'si-points', signed(entry.points)),
+    );
+    return li;
+  }));
+}
+
+// ---------- 得点（操作: スマホ用の中継URLの端末だけ） ----------
+function actionButton(root, text, className, data, label) {
+  const button = make(root, 'button', className, text);
+  button.type = 'button';
+  Object.assign(button.dataset, data);
+  if (label) button.setAttribute('aria-label', label);
+  return button;
+}
+
+export function renderPoints(root, { points, settings, outdated, busy, status }) {
+  const data = points.data?.data;
+  const canEdit = points.data?.canEdit === true;
+  const message = !settings.relayUrl ? '設定で中継URLを入れてください'
+    : outdated ? '得点を使うには中継の更新が必要です'
+    : !data ? (points.error ? '得点を取得できません。Wi-Fiと中継URLを確認してください' : '得点を取得しています')
+    : !canEdit ? 'この端末では記録できません（スマホ用の中継URLが必要です）' : '';
+  setText(byId(root, 'pt-message'), message);
+  setText(byId(root, 'pt-status'), status);
+  const body = byId(root, 'pt-body');
+  setHidden(body, message !== '');
+  // 送信中は二重に押せないようにする
+  body.inert = busy;
+  body.dataset.busy = String(busy);
+  if (message !== '') return;
+
+  setChildren(byId(root, 'pt-award'), JSON.stringify([data.items, data.scores]), () => PEOPLE.map((name, who) => {
+    const section = make(root, 'section', 'pt-person');
+    const score = data.scores[who];
+    const head = make(root, 'div', 'pt-head');
+    const use = actionButton(root, score < 0 ? '0に戻す' : '使って0にする', 'pt-small', { action: 'use', who: String(who), score: String(score) }, `${name}の得点を0にする`);
+    use.disabled = score === 0;
+    head.append(make(root, 'h2', '', `${name}　${String(score).replace('-', '−')}点`), use);
+    section.append(head);
+    const grid = make(root, 'div', 'pt-buttons');
+    for (const item of data.items) {
+      const button = actionButton(root, `${item.title}　${signed(item.points)}`, 'pt-give', { action: 'award', who: String(who), id: item.id }, `${name}に${item.title}${signed(item.points)}点`);
+      button.dataset.sign = item.points > 0 ? 'plus' : 'minus';
+      grid.append(button);
+    }
+    section.append(grid);
+    return section;
+  }));
+  setChildren(byId(root, 'pt-history'), JSON.stringify(data.history), () => {
+    if (data.history.length === 0) return [make(root, 'li', 'pack-empty', 'まだ記録がありません')];
+    return data.history.map((entry) => {
+      const li = make(root, 'li');
+      li.append(
+        make(root, 'span', 'pt-entry', `${formatStamp(entry.atMs)}　${PEOPLE[entry.who]}　${entry.title} ${signed(entry.points)}`),
+        actionButton(root, '取り消す', 'pt-small', { action: 'undo', id: entry.id }),
+      );
+      return li;
+    });
+  });
+  // 項目が変わったときだけ作り直す（書きかけの入力を消さない）
+  setChildren(byId(root, 'pt-items'), JSON.stringify(data.items), () => data.items.map((item) => {
+    const li = make(root, 'li', 'pt-item');
+    const title = make(root, 'input');
+    title.name = 'title';
+    title.maxLength = 20;
+    title.value = item.title;
+    title.setAttribute('aria-label', '項目の名前');
+    const value = make(root, 'input');
+    value.name = 'points';
+    value.value = String(item.points);
+    value.setAttribute('aria-label', '点数');
+    li.append(title, value,
+      actionButton(root, '保存', 'pt-small', { action: 'item_update', id: item.id }),
+      actionButton(root, '削除', 'pt-small', { action: 'item_delete', id: item.id }, `${item.title}を削除`));
+    return li;
+  }));
 }

@@ -8,6 +8,7 @@
  *  2. 登録した1台の SwitchBot プラグを入れる／切る（タブレットの充電制御用）。
  *  3. アプリからの連絡が30分途絶えたら、プラグを自動で入れる（電池切れ防止）。
  *  4. 持ち物確認表のデータを預かり、タブレットとスマホなどの間で同じ内容にする。
+ *  5. 2人分の得点を預かる。付ける・使う（0にする）・取り消す・項目の設定は、PHONE_TOKEN の URL だけができる。
  *
  * デプロイ手順（初回）:
  *  1. https://script.google.com で新しいプロジェクトを作り、このファイルの内容を貼り付ける。
@@ -24,7 +25,8 @@
  *
  * スマホやPCから持ち物を編集するとき（任意）:
  *  スクリプト プロパティに PHONE_TOKEN（TOKEN とは別の、32文字以上）を追加する。
- *  この値を token= に入れた URL でできるのは、予定の読み取りと、持ち物の読み書きだけ。
+ *  この値を token= に入れた URL でできるのは、予定の読み取りと、持ち物の読み書き、得点の操作だけ。
+ *  得点を付けるには PHONE_TOKEN が必要（タブレット用の TOKEN では見るだけ）。
  *
  * 充電の自動制御を使うとき（任意）:
  *  1. スクリプト プロパティに次の3つを追加する。
@@ -41,6 +43,11 @@ var JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 var DAY_MS = 24 * 60 * 60 * 1000;
 var PACKING_CHUNK_CHARS = 2500;
 var PACKING_MAX_CHARS = 120000;
+var POINTS_KEY = 'POINTS';
+var POINTS_HISTORY = 5;
+var POINTS_MAX_ITEMS = 12;
+var POINTS_TITLE_MAX = 20;
+var POINTS_VALUE_MAX = 99;
 var SWITCHBOT_API = 'https://api.switch-bot.com/v1.1';
 
 function nowMs_() {
@@ -51,7 +58,7 @@ function props_() {
   return PropertiesService.getScriptProperties();
 }
 
-/** トークンの種類。owner は全部、phone は予定の読み取りと持ち物だけ。どちらでもなければ null */
+/** トークンの種類。owner は得点の操作以外の全部、phone は予定の読み取り・持ち物・得点。どちらでもなければ null */
 function roleOf_(token) {
   var owner = props_().getProperty('TOKEN');
   if (!owner || owner.length < 32) return null;
@@ -66,9 +73,10 @@ function doGet(e) {
   var role = roleOf_(params.token);
   if (!role) return json_({ error: 'unauthorized' });
   var action = params.action || 'events';
-  if (role === 'phone' && action !== 'events' && action !== 'packing') return json_({ error: 'forbidden' });
+  if (role === 'phone' && action !== 'events' && action !== 'packing' && action !== 'points') return json_({ error: 'forbidden' });
   if (action === 'events') return json_(listEvents_());
   if (action === 'packing') return json_(readPacking_());
+  if (action === 'points') return json_(pointsReply_(role, readPoints_()));
   if (action === 'heartbeat') {
     markSeen_();
     return json_({ ok: true });
@@ -82,10 +90,12 @@ function doGet(e) {
   return json_({ error: 'bad_request' });
 }
 
-/** 持ち物の保存。アプリは読んだときの rev を付けて送り、その間に別の端末が書いていれば conflict を返す */
+/** 持ち物の保存と得点の操作。持ち物は、アプリが読んだときの rev を付けて送り、その間に別の端末が書いていれば conflict を返す */
 function doPost(e) {
   var params = (e && e.parameter) || {};
-  if (!roleOf_(params.token)) return json_({ error: 'unauthorized' });
+  var role = roleOf_(params.token);
+  if (!role) return json_({ error: 'unauthorized' });
+  if (params.action === 'points') return json_(changePoints_(role, e));
   if (params.action !== 'packing') return json_({ error: 'bad_request' });
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ error: 'bad_request' }); }
@@ -125,6 +135,119 @@ function readPacking_() {
     var text = '';
     for (var i = 0; i < meta.chunks; i++) text += props_().getProperty('PACKING_' + i);
     return { ok: true, rev: meta.rev, data: JSON.parse(text) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- 得点 ----------
+
+function pointsReply_(role, data) {
+  return { ok: true, canEdit: role === 'phone', data: data };
+}
+
+function readPoints_() {
+  var raw = props_().getProperty(POINTS_KEY);
+  if (raw) return JSON.parse(raw);
+  return {
+    items: [
+      { id: 'd1', title: '言われてすぐ行動できた', points: 1 },
+      { id: 'd2', title: '言われてすぐ行動できなかった', points: -1 },
+      { id: 'd3', title: '自分で考えて行動できた', points: 1 },
+      { id: 'd4', title: '自分で考えて行動できなかった', points: -1 },
+      { id: 'd5', title: 'タイマーで行動できた', points: 1 },
+      { id: 'd6', title: 'タイマーで行動できなかった', points: -1 },
+      { id: 'd7', title: 'まみぞうにほめられた', points: 3 },
+      { id: 'd8', title: 'まみぞうに怒られた', points: -3 }
+    ],
+    scores: [0, 0],
+    history: [],
+    seq: 0
+  };
+}
+
+function itemTitle_(value) {
+  var title = typeof value === 'string' ? value.trim() : '';
+  return title.length >= 1 && title.length <= POINTS_TITLE_MAX ? title : null;
+}
+
+function itemPoints_(value) {
+  var ok = typeof value === 'number' && Math.floor(value) === value && value !== 0 && Math.abs(value) <= POINTS_VALUE_MAX;
+  return ok ? value : null;
+}
+
+/** data を操作の内容で書き換える。できなければ理由の文字列、できれば null */
+function applyPointsOp_(data, op) {
+  var indexOfId = function (list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return i;
+    return -1;
+  };
+  if (op.op === 'award') {
+    if (op.who !== 0 && op.who !== 1) return 'bad_request';
+    var found = indexOfId(data.items, op.itemId);
+    if (found < 0) return 'not_found';
+    var item = data.items[found];
+    data.scores[op.who] += item.points;
+    data.seq += 1;
+    data.history.unshift({ id: 'h' + data.seq, who: op.who, title: item.title, points: item.points, atMs: nowMs_() });
+    data.history = data.history.slice(0, POINTS_HISTORY);
+    return null;
+  }
+  if (op.op === 'use') {
+    // 確認画面で見た得点（op.score）から変わっていたら、使わずに知らせる
+    if ((op.who !== 0 && op.who !== 1) || !op.score) return 'bad_request';
+    if (data.scores[op.who] !== op.score) return 'conflict';
+    data.scores[op.who] = 0;
+    data.seq += 1;
+    data.history.unshift({ id: 'h' + data.seq, who: op.who, title: op.score > 0 ? '得点を使った' : '得点を0に戻した', points: -op.score, atMs: nowMs_() });
+    data.history = data.history.slice(0, POINTS_HISTORY);
+    return null;
+  }
+  if (op.op === 'undo') {
+    var at = indexOfId(data.history, op.entryId);
+    if (at < 0) return 'not_found';
+    data.scores[data.history[at].who] -= data.history[at].points;
+    data.history.splice(at, 1);
+    return null;
+  }
+  if (op.op === 'item_add' || op.op === 'item_update') {
+    var title = itemTitle_(op.title);
+    var points = itemPoints_(op.points);
+    if (title === null || points === null) return 'bad_request';
+    if (op.op === 'item_add') {
+      if (data.items.length >= POINTS_MAX_ITEMS) return 'too_many';
+      data.seq += 1;
+      data.items.push({ id: 'i' + data.seq, title: title, points: points });
+      return null;
+    }
+    var target = indexOfId(data.items, op.id);
+    if (target < 0) return 'not_found';
+    data.items[target] = { id: op.id, title: title, points: points };
+    return null;
+  }
+  if (op.op === 'item_delete') {
+    var gone = indexOfId(data.items, op.id);
+    if (gone < 0) return 'not_found';
+    data.items.splice(gone, 1);
+    return null;
+  }
+  return 'bad_request';
+}
+
+/** 得点の操作。日時と合計はここで決めるので、2台で同時に操作しても打ち消し合わない */
+function changePoints_(role, e) {
+  if (role !== 'phone') return { error: 'forbidden' };
+  var op;
+  try { op = JSON.parse(e.postData.contents); } catch (err) { return { error: 'bad_request' }; }
+  if (!op || typeof op !== 'object') return { error: 'bad_request' };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { error: 'busy' };
+  try {
+    var data = readPoints_();
+    var error = applyPointsOp_(data, op);
+    if (error) return { error: error };
+    props_().setProperty(POINTS_KEY, JSON.stringify(data));
+    return pointsReply_(role, data);
   } finally {
     lock.releaseLock();
   }
