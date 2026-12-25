@@ -709,11 +709,26 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
   }));
 }
 
-export function renderMessage(root, { view, overlay, nowMs, status, busy }) {
+const VOICE_STATES = {
+  locked: '読み上げていません: 音が有効になっていません（画面をタップすると、次の伝言から読みます）',
+  making: '読み上げの音声を作っています…',
+  loading: '読み上げの音声を読み込んでいます…',
+  playing: '読み上げました（聞こえないときは、タブレットの音量を確かめてください）',
+  stopped: '読み上げを途中で止めました',
+  slow: '読み上げていません: 音声の準備に時間がかかりすぎました',
+  busy: '読み上げていません: 音声サービスが混み合っています',
+  response: '読み上げていません: 音声サービスの返事が想定と違います',
+  network: '読み上げていません: 音声サービスにつながりません',
+  blocked: '読み上げていません: このブラウザが音の自動再生を止めています',
+  unplayable: '読み上げていません: 受け取った音声を再生できません',
+};
+
+export function renderMessage(root, { view, overlay, nowMs, status, busy, voice }) {
   setHidden(byId(root, 'msg-overlay'), !overlay);
   if (overlay) {
     setText(byId(root, 'msg-time'), `${formatEventTime({ startMs: view.message.atMs, allDay: false }, nowMs)} の伝言`);
     setText(byId(root, 'msg-text'), view.message.text);
+    setText(byId(root, 'msg-voice'), VOICE_STATES[voice] ?? '');
   }
   setText(byId(root, 'msg-status'), status);
   const m = view?.canSend ? view.message : null;

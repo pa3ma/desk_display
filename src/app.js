@@ -297,6 +297,7 @@ let messageView = null;
 let messageDismissed = null; // この端末で「読んだ」を押した伝言
 let messageReadPending = null; // 中継に届いていない「読んだ」
 let messageStatus = '';
+let messageVoice = ''; // 読み上げの状態
 let messageBusy = false;
 let messageFetching = false;
 let messageVersion = 0; // 古い読み込みで表示を戻さないための番号
@@ -344,6 +345,11 @@ const reader = createReader({
   audio: new Audio(),
   makeSpeech: (text) => requestSpeech(toZunda(text), { fetchFn: timedFetch, wait }),
   wait,
+  onState: (state) => {
+    messageVoice = state;
+    // 読めなかったときだけ、代わりに通知音で知らせる
+    if (!['making', 'loading', 'playing', 'stopped'].includes(state)) notifier.notify('message');
+  },
 });
 let flashTimeout = 0;
 function flash(kind) {
@@ -846,9 +852,14 @@ function frame() {
     const key = `msg:${id}@${atMs}`;
     if (notified.has(key)) return;
     remember([key], nowMs);
-    notifier.notify('message');
-    // 音を出せない間は、文章を外部の音声サービスに送らない
-    if (notifier.isUnlocked()) reader.read(text);
+    if (notifier.isUnlocked()) {
+      flash('message');
+      reader.read(text);
+    } else {
+      // 音を出せない間は、文章を外部の音声サービスに送らない
+      notifier.notify('message');
+      messageVoice = 'locked';
+    }
   });
 
   guarded(() => {
@@ -875,7 +886,7 @@ function frame() {
   guarded(() => { document.querySelector('#tabs [data-tab=points]').hidden = currentPoints().data?.canEdit !== true; });
   guarded(() => {
     document.querySelector('#tabs [data-tab=message]').hidden = messageView?.canSend !== true;
-    renderMessage(document, { view: messageView, overlay: messageVisible(), nowMs, status: messageStatus, busy: messageBusy });
+    renderMessage(document, { view: messageView, overlay: messageVisible(), nowMs, status: messageStatus, busy: messageBusy, voice: messageVoice });
   });
   const totalMs = phaseTotalMs(snap.phase);
   if (screen === 'home') {

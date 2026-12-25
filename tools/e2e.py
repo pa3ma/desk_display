@@ -874,6 +874,7 @@ def run_message(browser):
         if not can_send:
             page.wait_for_selector("#msg-overlay", state="visible")
             check("伝言(タブレット): 大きく表示する", page.inner_text("#msg-text") == "あと10分で帰るよ")
+            check("伝言(タブレット): 音が有効でないことを知らせる", "音が有効になっていません" in page.inner_text("#msg-voice"), page.inner_text("#msg-voice"))
             check("伝言(タブレット): 送信タブは出ない", not page.is_visible("#tabs [data-tab=message]"))
             page.screenshot(path=str(ROOT / "out/message-tablet.png"))
             page.click("#msg-read")
@@ -897,7 +898,9 @@ def run_message(browser):
 def run_message_voice(browser):
     for service in ("ok", "down"):
         page, state, errors = new_page(browser, start="2026-11-12T10:00:00+09:00", settings=BASE_SETTINGS)
-        page.add_init_script("""window.__played = []; window.__paused = 0;
+        page.add_init_script("""window.__played = []; window.__paused = 0; window.__tones = 0;
+          const tone = OscillatorNode.prototype.start;
+          OscillatorNode.prototype.start = function (...a) { window.__tones += 1; return tone.apply(this, a); };
           HTMLMediaElement.prototype.play = function () { window.__played.push(this.src); return Promise.resolve(); };
           HTMLMediaElement.prototype.pause = function () { window.__paused += 1; };""")
         at = 1794445200000  # 2026-11-12 10:00 (JST)
@@ -913,6 +916,8 @@ def run_message_voice(browser):
 
         def on_speech(route):
             asked.append(parse_qs(urlparse(route.request.url).query)["text"][0])
+            if data.get("slow"):
+                return  # 返事をしない
             if service == "down":
                 route.abort()
                 return
@@ -931,21 +936,27 @@ def run_message_voice(browser):
         page.route("https://api.tts.quest/**", on_speech)
         open_app(page)
         page.click("#home-clock")  # 最初のタッチで音を有効にする
+        page.evaluate("window.__tones = 0")  # 音を有効にしたときの確認音を除く
         arrive(1, "あと10分で帰るよ")
         check(f"読み上げ({service}): 文章を口調を変えて1回だけ音声サービスに送る", asked == ["あと10分で帰るのだ"], str(asked))
         check(f"読み上げ({service}): 文字は待たずに、送ったまま出る", page.is_visible("#msg-overlay") and page.inner_text("#msg-text") == "あと10分で帰るよ")
-        check(f"読み上げ({service}): 通知音の間はまだ読まない", page.evaluate("window.__played") == [])
-        page.clock.run_for(11000)
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(200)
         expected = ["https://audio1.tts.quest/1.mp3"] if service == "ok" else []
-        check(f"読み上げ({service}): 通知音のあとの再生", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
+        check(f"読み上げ({service}): 待たずに再生する", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
+        tones = page.evaluate("window.__tones")
+        check(f"読み上げ({service}): 通知音は読めないときだけ鳴る", tones == (0 if service == "ok" else 14), str(tones))
+        page.clock.run_for(1000)
+        voice = page.inner_text("#msg-voice")
+        check(f"読み上げ({service}): 結果を画面に出す", ("読み上げました" if service == "ok" else "つながりません") in voice, voice)
         if service == "ok":
+            data["slow"] = True
             arrive(2, "やっぱり20分")
             page.click("#msg-text")
-            page.clock.run_for(12000)
+            page.clock.run_for(21000)
             page.wait_for_timeout(100)
-            check("読み上げ: 画面に触れたら、そのあと読まない", page.evaluate("window.__played") == expected and len(asked) == 2,
-                  str(page.evaluate("window.__played")))
+            check("読み上げ: 触れて止めたことを画面に出す", "止めました" in page.inner_text("#msg-voice"), page.inner_text("#msg-voice"))
+            check("読み上げ: 準備中に触れたら、そのあと読まず、通知音も鳴らない", page.evaluate("[window.__played, window.__tones]") == [expected, 0]
+                  and len(asked) == 2, str(page.evaluate("[window.__played, window.__tones]")))
         check(f"読み上げ({service}): エラーなし", not errors, str(errors))
         page.context.close()
 
