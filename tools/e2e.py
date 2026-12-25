@@ -108,6 +108,7 @@ def new_page(browser, *, start="2026-11-12T10:00:00+09:00", settings=None, stora
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     page.route("https://api.open-meteo.com/**", on_weather)
+    page.route("https://*.tts.quest/**", lambda route: route.abort())  # 実際の音声サービスには送らない
     page.route("https://script.google.com/**", on_relay)
     seed = dict(storage or {})
     if settings is not None:
@@ -853,6 +854,62 @@ def run_message(browser):
         page.context.close()
 
 
+def run_message_voice(browser):
+    for service in ("ok", "down"):
+        page, state, errors = new_page(browser, start="2026-11-12T10:00:00+09:00", settings=BASE_SETTINGS)
+        page.add_init_script("""window.__played = []; window.__paused = 0;
+          HTMLMediaElement.prototype.play = function () { window.__played.push(this.src); return Promise.resolve(); };
+          HTMLMediaElement.prototype.pause = function () { window.__paused += 1; };""")
+        at = 1794445200000  # 2026-11-12 10:00 (JST)
+        data = {"message": None}
+        asked = []
+
+        def on_message(route):
+            if "action=message" not in route.request.url:
+                route.fallback()
+                return
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"ok": True, "canSend": False, "message": data["message"]}))
+
+        def on_speech(route):
+            asked.append(parse_qs(urlparse(route.request.url).query)["text"][0])
+            if service == "down":
+                route.abort()
+                return
+            route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"},
+                          body=json.dumps({"success": True, "mp3StreamingUrl": f"https://audio1.tts.quest/{len(asked)}.mp3"}))
+
+        def arrive(number, text):
+            data["message"] = {"id": f"m{number}", "text": text, "atMs": at + number, "readAtMs": None}
+            for _ in range(40):  # 30秒ごとの読み込みで届くまで進める
+                if len(asked) >= number:
+                    break
+                page.clock.run_for(1000)
+                page.wait_for_timeout(50)
+
+        page.route("https://script.google.com/**", on_message)
+        page.route("https://api.tts.quest/**", on_speech)
+        open_app(page)
+        page.click("#home-clock")  # 最初のタッチで音を有効にする
+        arrive(1, "あと10分で帰るよ")
+        check(f"読み上げ({service}): 文章を1回だけ音声サービスに送る", asked == ["あと10分で帰るよ"], str(asked))
+        check(f"読み上げ({service}): 文字は待たずに出る", page.is_visible("#msg-overlay"))
+        check(f"読み上げ({service}): 通知音の間はまだ読まない", page.evaluate("window.__played") == [])
+        page.clock.run_for(11000)
+        page.wait_for_timeout(100)
+        expected = ["https://audio1.tts.quest/1.mp3"] if service == "ok" else []
+        check(f"読み上げ({service}): 通知音のあとの再生", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
+        if service == "ok":
+            arrive(2, "やっぱり20分")
+            page.click("#msg-text")
+            page.clock.run_for(12000)
+            page.wait_for_timeout(100)
+            check("読み上げ: 画面に触れたら、そのあと読まない", page.evaluate("window.__played") == expected and len(asked) == 2,
+                  str(page.evaluate("window.__played")))
+        check(f"読み上げ({service}): エラーなし", not errors, str(errors))
+        page.context.close()
+
+
 def main() -> int:
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1"],
@@ -865,7 +922,7 @@ def main() -> int:
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
                              run_packing_packages, run_points,
-                             run_message):
+                             run_message, run_message_voice):
                 scenario(browser)
             browser.close()
     finally:
