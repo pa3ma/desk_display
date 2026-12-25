@@ -163,7 +163,7 @@ export function prunePacking(data, nowMs) {
   return { ...data, lists };
 }
 
-// 予定の表の要約: 持ち物を選んだ行の数と、3710・KND のチェック済みの数
+// 予定の表の要約: 持ち物を選んだ行の数と、2人それぞれのチェック済みの数
 export function summarizeRows(rows) {
   const chosen = rows.filter((r) => r.item !== '');
   return {

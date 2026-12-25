@@ -8,8 +8,12 @@ export const DEFAULTS = Object.freeze({
   latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
   longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
   nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
-  plugEnabled: false, plugLow: 35, plugHigh: 80,
+  plugEnabled: false, plugLow: 35, plugHigh: 80, personA: '', personB: '',
 });
+
+// 公開コードなので、個人を指す名前は書かない。並び順は保存データ（得点の who: 0/1、持ち物の c1/c2）と対応する
+const PLACEHOLDER_NAMES = ['Aさん', 'Bさん'];
+const NAME_MAX = 6;
 
 const MINUTE_FIELDS = ['workMin', 'shortBreakMin', 'longBreakMin', 'notifyLeadMin', 'dimAfterMin'];
 
@@ -67,6 +71,12 @@ function validate(input) {
   else settings.plugHigh = high;
   settings.plugEnabled = toBool(input.plugEnabled);
 
+  for (const field of ['personA', 'personB']) {
+    const name = typeof input[field] === 'string' ? input[field].trim() : '';
+    if ([...name].length > NAME_MAX) errors[field] = `${NAME_MAX}文字までで入力してください`;
+    else settings[field] = name;
+  }
+
   return { settings, errors };
 }
 
@@ -85,6 +95,11 @@ export function saveSettings(storage, input) {
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   storage.setItem(KEY, JSON.stringify(settings));
   return { ok: true, settings };
+}
+
+// 画面に出す2人の名前。端末の設定が空なら仮の名前
+export function personNames(settings) {
+  return [settings.personA || PLACEHOLDER_NAMES[0], settings.personB || PLACEHOLDER_NAMES[1]];
 }
 
 export function toDurations(settings) {

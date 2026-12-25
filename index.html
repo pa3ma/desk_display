@@ -61,7 +61,7 @@
   <main id="screen-packing" class="screen">
     <div class="packing-inner">
       <h1>持ち物</h1>
-      <p class="help">次の1か月の予定ごとに持ち物を入れます。予定をタップすると表が開きます。もちものは選択肢から選び、3710・KNDは持ったらチェックします。</p>
+      <p class="help">次の1か月の予定ごとに持ち物を入れます。予定をタップすると表が開きます。もちものは選択肢から選び、名前の欄は持ったらチェックします。</p>
       <p class="message" id="pack-message"></p>
       <p class="pack-sync" id="pack-sync"></p>
       <div id="pack-events"></div>
@@ -172,6 +172,15 @@
           <label>中継URL<input name="relayUrl" type="password" autocomplete="new-password" spellcheck="false"><span class="error" data-error="relayUrl"></span></label>
           <label>出発の声かけ（予定の何分前）<input name="notifyLeadMin" inputmode="numeric"><span class="error" data-error="notifyLeadMin"></span></label>
           <label>準備の声かけ（予定の何分前・0は知らせない）<input name="prepareLeadMin" inputmode="numeric"><span class="error" data-error="prepareLeadMin"></span></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>2人の名前</legend>
+          <p class="help">持ち物と得点に出す名前です（6文字まで）。この端末の中にだけ保存されるので、使う端末ごとに入れます。</p>
+          <div class="row">
+            <label>1人目<input name="personA" autocomplete="off" placeholder="Aさん"><span class="error" data-error="personA"></span></label>
+            <label>2人目<input name="personB" autocomplete="off" placeholder="Bさん"><span class="error" data-error="personB"></span></label>
+          </div>
         </fieldset>
 
         <fieldset>

@@ -1,6 +1,6 @@
 // 組み立てと主ループ。ロジックは core/ と services/ にあり、ここは配線だけ。
 import { createTimer } from './core/timer.js';
-import { loadSettings, saveSettings, toDurations } from './core/settings.js';
+import { loadSettings, saveSettings, toDurations, personNames } from './core/settings.js';
 import { loadNotified, saveNotified } from './core/schedule.js';
 import { dueDepartures } from './core/departure.js';
 import { loadMessageData, sendMessageOp, shouldShowMessage } from './services/message.js';
@@ -18,7 +18,7 @@ import { createCachedSource } from './services/cache.js';
 import { loadWeather } from './services/weather.js';
 import { loadCalendar } from './services/calendar.js';
 import { sendPlug, sendHeartbeat } from './services/plug.js';
-import { loadPointsData, sendPointsOp, isPointsData, PEOPLE } from './services/points.js';
+import { loadPointsData, sendPointsOp, isPointsData } from './services/points.js';
 import { nextRefreshDelay, withTimeout } from './services/refresh.js';
 import { createNotifier } from './ui/notify.js';
 import { createReader } from './ui/reader.js';
@@ -732,12 +732,12 @@ pointsScreen.addEventListener('click', (event) => {
   const { action, id } = button.dataset;
   if (action === 'award') {
     const who = Number(button.dataset.who);
-    runPointsOp({ op: 'award', who, itemId: id }, `${PEOPLE[who]}に記録しました`);
+    runPointsOp({ op: 'award', who, itemId: id }, `${personNames(settings)[who]}に記録しました`);
   } else if (action === 'use') {
     const who = Number(button.dataset.who);
     const score = Number(button.dataset.score);
-    const question = score > 0 ? `${PEOPLE[who]}の${score}点を使って0点にしますか？` : `${PEOPLE[who]}の得点（${score}点）を0点に戻しますか？`;
-    if (window.confirm(question)) runPointsOp({ op: 'use', who, score }, `${PEOPLE[who]}の得点を0にしました`);
+    const question = score > 0 ? `${personNames(settings)[who]}の${score}点を使って0点にしますか？` : `${personNames(settings)[who]}の得点（${score}点）を0点に戻しますか？`;
+    if (window.confirm(question)) runPointsOp({ op: 'use', who, score }, `${personNames(settings)[who]}の得点を0にしました`);
   } else if (action === 'undo') {
     runPointsOp({ op: 'undo', entryId: id }, '取り消しました');
   } else if (action === 'item_delete') {

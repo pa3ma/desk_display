@@ -9,7 +9,7 @@ import { upcomingEvents } from '../core/schedule.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
-import { PEOPLE } from '../services/points.js';
+import { personNames } from '../core/settings.js';
 import { rowsFor, COUNT_MAX, PACKAGE_NAMES, groupOptions, summarizeRows } from '../core/packing.js';
 
 const signed = (n) => (n > 0 ? `+${n}` : String(n).replace('-', '−'));
@@ -187,20 +187,21 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
 }
 
 // ---------- 持ち物 ----------
-// 予定ごとの表: もちもの（選択肢から選ぶ）、3710・KND（チェック）
+// 予定ごとの表: もちもの（選択肢から選ぶ）、2人それぞれのチェック
 function packingModel(packing, nowMs, calendar, settings) {
   const message = calendarMessage(settings, calendar);
-  if (message !== '') return { message, events: [], options: packing.options };
+  const names = personNames(settings);
+  if (message !== '') return { message, events: [], options: packing.options, names };
   // 1か月分を日付順に（終日の予定も日付どおりの位置に）
   const events = calendar.data
     .filter((e) => e.endMs > nowMs)
     .sort((a, b) => a.startMs - b.startMs)
     .slice(0, PACKING_MAX_EVENTS)
     .map((e) => ({ id: e.id, time: formatEventTime(e, nowMs), title: e.title, rows: rowsFor(packing, e.id) }));
-  return { message: events.length === 0 ? 'このあとの予定はありません' : '', events, options: packing.options };
+  return { message: events.length === 0 ? 'このあとの予定はありません' : '', events, options: packing.options, names };
 }
 
-function packingRow(root, event, row, index, options, adding) {
+function packingRow(root, event, row, index, options, adding, people) {
   const tr = make(root, 'tr');
   const addingHere = adding && adding.eventId === event.id && adding.index === index ? adding : null;
 
@@ -253,8 +254,8 @@ function packingRow(root, event, row, index, options, adding) {
   count.setAttribute('aria-label', '個数');
   countCell.append(count);
 
-  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'c1', '3710', row.c1));
-  tr.append(packingCheck(root, event.id, index, 'c2', 'KND', row.c2));
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'c1', people[0], row.c1));
+  tr.append(packingCheck(root, event.id, index, 'c2', people[1], row.c2));
   return tr;
 }
 
@@ -318,8 +319,8 @@ function packingPackageBar(root, event, packages, notice) {
   return bar;
 }
 
-// 見出しは開閉ボタン。閉じているときは要約（件数と、3710・KND のチェック済み数）だけを出す
-function packingEvent(root, event, options, adding, packages, notice, isOpen) {
+// 見出しは開閉ボタン。閉じているときは要約（件数と、2人それぞれのチェック済み数）だけを出す
+function packingEvent(root, event, options, adding, packages, notice, isOpen, names) {
   const section = make(root, 'section', 'pack-event');
   const head = make(root, 'h2', 'pack-head');
   const toggle = make(root, 'button', 'pack-toggle');
@@ -328,7 +329,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   toggle.dataset.event = event.id;
   toggle.setAttribute('aria-expanded', String(isOpen));
   const sum = summarizeRows(event.rows);
-  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.c1}/${sum.total}　KND ${sum.c2}/${sum.total}`;
+  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　${names[0]} ${sum.c1}/${sum.total}　${names[1]} ${sum.c2}/${sum.total}`;
   const line = make(root, 'span', 'pack-line');
   line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
   toggle.append(line, make(root, 'span', 'pack-sum', summary), make(root, 'span', 'pack-caret', isOpen ? '▾' : '▸'));
@@ -341,7 +342,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   const table = make(root, 'table', 'pack-table');
   const thead = make(root, 'thead');
   const headRow = make(root, 'tr');
-  for (const label of ['もちもの', '個数', '3710', 'KND']) headRow.append(make(root, 'th', '', label));
+  for (const label of ['もちもの', '個数', ...names]) headRow.append(make(root, 'th', '', label));
   thead.append(headRow);
   const tbody = make(root, 'tbody');
   if (event.rows.length === 0) {
@@ -352,7 +353,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
     tbody.append(tr);
   }
   table.append(thead, tbody);
-  event.rows.forEach((row, i) => tbody.append(packingRow(root, event, row, i, options, adding)));
+  event.rows.forEach((row, i) => tbody.append(packingRow(root, event, row, i, options, adding, names)));
 
   const add = make(root, 'button', 'pack-add', '行を追加');
   add.type = 'button';
@@ -371,7 +372,7 @@ export function renderPacking(root, { nowMs, calendar, packing, settings, adding
   const list = byId(root, 'pack-events');
   setChildren(list, JSON.stringify({ model, adding, notice, packages: packing.packages, open: [...open] }), () =>
     model.events.map((event) => {
-      const section = packingEvent(root, event, model.options, adding, packing.packages, notice, open.has(event.id));
+      const section = packingEvent(root, event, model.options, adding, packing.packages, notice, open.has(event.id), model.names);
       const chosen = section.querySelector('[data-package-for]');
       if (chosen && PACKAGE_NAMES.includes(selected[event.id])) chosen.value = selected[event.id];
       return section;
@@ -475,7 +476,7 @@ export function renderTabs(root, screen) {
 // ---------- 設定 ----------
 const TEXT_FIELDS = [
   'latitude', 'longitude', 'relayUrl', 'notifyLeadMin', 'prepareLeadMin', 'workMin', 'shortBreakMin', 'longBreakMin',
-  'cyclesBeforeLong', 'dimAfterMin', 'nightStart', 'nightEnd', 'plugLow', 'plugHigh',
+  'cyclesBeforeLong', 'dimAfterMin', 'nightStart', 'nightEnd', 'plugLow', 'plugHigh', 'personA', 'personB',
 ];
 const CHECK_FIELDS = ['nightEnabled', 'plugEnabled'];
 
@@ -551,9 +552,10 @@ export function renderHomePoints(root, { points, settings, outdated }) {
   setAttr(root.body, 'data-points', String(Boolean(settings.relayUrl)));
   if (!settings.relayUrl) return;
   const data = points.data?.data;
+  const names = personNames(settings);
   setText(byId(root, 'p-message'), outdated ? '得点を使うには中継の更新が必要です' : data ? (points.error ? '得点を更新できません' : '') : points.error ? '得点を取得できません' : '得点を取得しています');
 
-  setChildren(byId(root, 'p-scores'), JSON.stringify(data?.scores ?? null), () => (data ? PEOPLE.map((name, i) => {
+  setChildren(byId(root, 'p-scores'), JSON.stringify([data?.scores ?? null, names]), () => (data ? names.map((name, i) => {
     const li = make(root, 'li');
     li.append(make(root, 'span', 'score-name', name), make(root, 'span', 'score-value', String(data.scores[i]).replace('-', '−')));
     return li;
@@ -564,12 +566,12 @@ export function renderHomePoints(root, { points, settings, outdated }) {
     li.append(make(root, 'span', 'si-title', item.title), make(root, 'span', 'si-points', signed(item.points)));
     return li;
   }));
-  setChildren(byId(root, 'p-history'), JSON.stringify(data?.history ?? null), () => (data?.history ?? []).map((entry) => {
+  setChildren(byId(root, 'p-history'), JSON.stringify([data?.history ?? null, names]), () => (data?.history ?? []).map((entry) => {
     const li = make(root, 'li');
     li.dataset.sign = entry.points > 0 ? 'plus' : 'minus';
     li.append(
       make(root, 'span', 'sh-time', formatStamp(entry.atMs)),
-      make(root, 'span', 'sh-name', PEOPLE[entry.who]),
+      make(root, 'span', 'sh-name', names[entry.who]),
       make(root, 'span', 'si-title', entry.title),
       make(root, 'span', 'si-points', signed(entry.points)),
     );
@@ -589,6 +591,7 @@ function actionButton(root, text, className, data, label) {
 export function renderPoints(root, { points, settings, outdated, busy, status }) {
   const data = points.data?.data;
   const canEdit = points.data?.canEdit === true;
+  const names = personNames(settings);
   const message = !settings.relayUrl ? '設定で中継URLを入れてください'
     : outdated ? '得点を使うには中継の更新が必要です'
     : !data ? (points.error ? '得点を取得できません。Wi-Fiと中継URLを確認してください' : '得点を取得しています')
@@ -602,7 +605,7 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
   body.dataset.busy = String(busy);
   if (message !== '') return;
 
-  setChildren(byId(root, 'pt-award'), JSON.stringify([data.items, data.scores]), () => PEOPLE.map((name, who) => {
+  setChildren(byId(root, 'pt-award'), JSON.stringify([data.items, data.scores, names]), () => names.map((name, who) => {
     const section = make(root, 'section', 'pt-person');
     const score = data.scores[who];
     const head = make(root, 'div', 'pt-head');
@@ -619,12 +622,12 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
     section.append(grid);
     return section;
   }));
-  setChildren(byId(root, 'pt-history'), JSON.stringify(data.history), () => {
+  setChildren(byId(root, 'pt-history'), JSON.stringify([data.history, names]), () => {
     if (data.history.length === 0) return [make(root, 'li', 'pack-empty', 'まだ記録がありません')];
     return data.history.map((entry) => {
       const li = make(root, 'li');
       li.append(
-        make(root, 'span', 'pt-entry', `${formatStamp(entry.atMs)}　${PEOPLE[entry.who]}　${entry.title} ${signed(entry.points)}`),
+        make(root, 'span', 'pt-entry', `${formatStamp(entry.atMs)}　${names[entry.who]}　${entry.title} ${signed(entry.points)}`),
         actionButton(root, '取り消す', 'pt-small', { action: 'undo', id: entry.id }),
       );
       return li;

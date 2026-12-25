@@ -211,7 +211,7 @@ test('groupOptions: 「:」の前を中分類にして、最初に出た順に�
   ]);
 });
 
-test('summarizeRows: 持ち物を選んだ行の数と、3710・KNDのチェック済みの数', () => {
+test('summarizeRows: 持ち物を選んだ行の数と、2人それぞれのチェック済みの数', () => {
   assert.deepEqual(summarizeRows([]), { total: 0, c1: 0, c2: 0 });
   const rows = [
     { item: '水筒', count: 1, c1: true, c2: false },

@@ -2,8 +2,6 @@
 // URL にはトークンが含まれるため、エラーやログに URL を出さない。
 import { relayUrlFor } from './plug.js';
 
-export const PEOPLE = ['3710', 'KND'];
-
 const isText = (v) => typeof v === 'string' && v !== '';
 const isItem = (i) => Boolean(i) && isText(i.id) && isText(i.title) && Number.isInteger(i.points);
 const isEntry = (h) => isItem(h) && (h.who === 0 || h.who === 1) && Number.isFinite(h.atMs);
