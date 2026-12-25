@@ -143,3 +143,70 @@ test('dimmer: hold(true) の間は減光せず、解除後に数え直す', () =
   d.hold(false); d.tick(); assert.deepEqual(changes, []);
   t = 6000; d.tick(); assert.deepEqual(changes, [true]);
 });
+
+test('休憩の予告は、終了音より短く小さい', () => {
+  const { n, log } = unlocked();
+  n.notify('break_soon');
+  assert.equal(log.tones, 2);
+  assert.ok(Math.max(...log.stops) < 1);
+  assert.ok(Math.max(...log.volumes) <= 0.5 && Math.min(...log.volumes) >= 0.3);
+});
+
+// 音声ファイルを読み込める偽の AudioContext
+async function voiced({ fail = false } = {}) {
+  const { log, factory } = fakeAudio();
+  const sources = [];
+  const requested = [];
+  const n = createNotifier({
+    audioContextFactory: () => {
+      const ctx = factory();
+      ctx.decodeAudioData = async (data) => ({ name: data, duration: 3 });
+      ctx.createBufferSource = () => {
+        const src = { connect() {}, start(at) { sources.push({ name: src.buffer.name, at }); } };
+        return src;
+      };
+      return ctx;
+    },
+    flash: () => {},
+    loadVoice: async (kind) => { requested.push(kind); if (fail) throw new Error('404'); return kind; },
+  });
+  n.unlock();
+  await new Promise((resolve) => setImmediate(resolve));
+  log.tones = 0; log.volumes = [];
+  return { n, log, sources, requested };
+}
+
+test('音声は、音を有効にしたときに3種類を読み込む', async () => {
+  const { requested } = await voiced();
+  assert.deepEqual(requested.sort(), ['break_end', 'break_soon', 'work_end']);
+});
+
+test('終了は電子音の代わりに音声を3回流す', async () => {
+  for (const kind of ['work_end', 'break_end']) {
+    const { n, log, sources } = await voiced();
+    n.notify(kind);
+    assert.equal(log.tones, 0);
+    assert.deepEqual(sources, [0, 3.6, 7.2].map((at) => ({ name: kind, at })));
+  }
+});
+
+test('予告は短い音2回のあとに音声を1回流す', async () => {
+  const { n, log, sources } = await voiced();
+  n.notify('break_soon');
+  assert.equal(log.tones, 2);
+  assert.deepEqual(sources, [{ name: 'break_soon', at: 0.6 }]);
+});
+
+test('音声を読み込めなければ、今までの電子音を鳴らす', async () => {
+  const { n, log, sources } = await voiced({ fail: true });
+  n.notify('work_end');
+  assert.ok(log.tones >= 14);
+  assert.equal(sources.length, 0);
+});
+
+test('予定の通知音は電子音のまま', async () => {
+  const { n, log, sources } = await voiced();
+  n.notify('event');
+  assert.ok(log.tones >= 14);
+  assert.equal(sources.length, 0);
+});

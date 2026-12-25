@@ -33,6 +33,8 @@ body {
 }
 body[data-phase="work"] { --ground: var(--tomato); }
 body[data-phase="short_break"], body[data-phase="long_break"] { --ground: var(--bamboo); }
+/* 休憩の3分前 */
+body.break-soon[data-phase="work"] { --ground: #6b4a0e; }
 body.night { --dim-level: 0.92; }
 
 a { color: inherit; text-decoration: none; }

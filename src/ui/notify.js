@@ -1,9 +1,10 @@
-// 通知音（Web Audio）と画面の色変化。
+// 通知音・音声（Web Audio）と画面の色変化。
 // ブラウザは最初のタッチまで音を出せないため、unlock() が成功するまでは色変化だけで知らせる。
 const PATTERNS = {
   work_end: [[660, 0], [880, 0.22], [1100, 0.44]],
   break_end: [[880, 0], [660, 0.25]],
   event: [[990, 0], [990, 0.3]],
+  break_soon: [[770, 0], [770, 0.3]],
 };
 const TONE_SEC = 0.18;
 const TONE_TAIL_SEC = 0.02;
@@ -12,7 +13,13 @@ const LONG_SEC = 10;
 const LONG_REPEATS = 7;
 // 離れた場所でも気付けるよう、通知音の音量（正弦波の振幅。1.0 が上限）
 const ALARM_VOLUME = 0.95;
+// 予告は本番の通知と聞き分けられるよう、控えめにする
+const WARN_VOLUME = 0.4;
 const LONG_KINDS = new Set(['work_end', 'break_end', 'event']);
+
+// タイマーの予告と終了は音声で知らせる。終了は聞き逃さないよう繰り返す
+const VOICE_REPEATS = { break_soon: 1, work_end: 3, break_end: 3 };
+const VOICE_GAP_SEC = 0.6;
 
 // 鳴らす音の一覧 [周波数, 開始までの秒] を作る
 function schedule(kind) {
@@ -27,9 +34,32 @@ function schedule(kind) {
   return tones;
 }
 
-export function createNotifier({ audioContextFactory, flash, onStateChange = () => {} }) {
+export function createNotifier({ audioContextFactory, flash, onStateChange = () => {}, loadVoice }) {
   let ctx = null;
   let playing = null; // 鳴っている通知の出口。切り離すと、予約済みの音もまとめて止まる
+  const voices = new Map(); // 読み込み済みの音声
+  const loading = new Set();
+
+  // 読み込みに失敗した音声は、次に音を有効にするときにやり直す
+  function loadVoices() {
+    if (!loadVoice) return;
+    for (const kind of Object.keys(VOICE_REPEATS)) {
+      if (voices.has(kind) || loading.has(kind)) continue;
+      loading.add(kind);
+      Promise.resolve(loadVoice(kind))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => { voices.set(kind, buffer); })
+        .catch(() => { /* 読めなければ電子音で知らせる */ })
+        .finally(() => { loading.delete(kind); });
+    }
+  }
+
+  function speak(buffer, offsetSec, output) {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(output);
+    source.start(ctx.currentTime + offsetSec);
+  }
 
   function tone(freq, offsetSec, volume, output) {
     const osc = ctx.createOscillator();
@@ -66,6 +96,7 @@ export function createNotifier({ audioContextFactory, flash, onStateChange = () 
           if (pending && pending.catch) pending.catch(() => {});
         }
         tone(880, 0, 0.3, ctx.destination); // 音が出ることを利用者に知らせる確認音
+        loadVoices();
       } catch {
         ctx = null;
       }
@@ -87,7 +118,18 @@ export function createNotifier({ audioContextFactory, flash, onStateChange = () 
         const output = ctx.createGain();
         output.connect(ctx.destination);
         playing = output;
-        for (const [freq, offset] of schedule(kind)) tone(freq, offset, ALARM_VOLUME, output);
+        const buffer = voices.get(kind);
+        const warn = kind === 'break_soon';
+        // 予告は短い音のあとに音声。終了は音声だけ
+        if (!buffer || warn) {
+          const volume = warn ? WARN_VOLUME : ALARM_VOLUME;
+          for (const [freq, offset] of schedule(kind)) tone(freq, offset, volume, output);
+        }
+        if (!buffer) return;
+        const start = warn ? VOICE_GAP_SEC : 0;
+        for (let i = 0; i < VOICE_REPEATS[kind]; i++) {
+          speak(buffer, start + i * (buffer.duration + VOICE_GAP_SEC), output);
+        }
       } catch { /* 音が出なくても色変化で通知済み */ }
     },
   };

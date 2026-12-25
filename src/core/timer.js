@@ -3,6 +3,8 @@ const KEY = 'desk.timer';
 const PHASES = ['work', 'short_break', 'long_break'];
 const STATUSES = ['idle', 'running', 'paused'];
 const STALE_MS = 60000;
+// 作業の終了をこの時間だけ前に予告する
+export const WARN_MS = 3 * 60000;
 
 export function createTimer({ now, durations, storage }) {
   let d = durations;
@@ -13,7 +15,7 @@ export function createTimer({ now, durations, storage }) {
   let s = load() ?? initial();
 
   function initial() {
-    return { phase: 'work', status: 'idle', endsAt: null, remainingMs: d.workMs, completedWork: 0 };
+    return { phase: 'work', status: 'idle', endsAt: null, remainingMs: d.workMs, completedWork: 0, warned: false };
   }
 
   function load() {
@@ -29,6 +31,7 @@ export function createTimer({ now, durations, storage }) {
         endsAt: raw.status === 'running' ? raw.endsAt : null,
         remainingMs: raw.status === 'idle' ? phaseMs(raw.phase) : clamp(raw.remainingMs ?? 0, raw.phase),
         completedWork: raw.completedWork,
+        warned: raw.warned === true && raw.status !== 'idle',
       };
     } catch {
       return null;
@@ -43,8 +46,12 @@ export function createTimer({ now, durations, storage }) {
     return s.status === 'running' ? clamp(s.endsAt - now(), s.phase) : s.remainingMs;
   }
 
+  // 作業が予告の時間より短いときは予告しない
+  const inWarnRange = (ms) => s.phase === 'work' && phaseMs('work') > WARN_MS && ms <= WARN_MS;
+
   // 次のフェーズへ進める（走行状態は呼び出し側が決める）
   function advance() {
+    s.warned = false;
     if (s.phase === 'work') {
       s.completedWork += 1;
       s.phase = s.completedWork >= d.cyclesBeforeLong ? 'long_break' : 'short_break';
@@ -55,7 +62,7 @@ export function createTimer({ now, durations, storage }) {
   }
 
   function toIdle() {
-    s.status = 'idle'; s.endsAt = null; s.remainingMs = phaseMs(s.phase);
+    s.status = 'idle'; s.endsAt = null; s.remainingMs = phaseMs(s.phase); s.warned = false;
   }
 
   return {
@@ -70,7 +77,12 @@ export function createTimer({ now, durations, storage }) {
     reset() { toIdle(); save(); },
     skip() { advance(); toIdle(); save(); },
     tick() {
-      if (s.status !== 'running' || now() < s.endsAt) return [];
+      if (s.status !== 'running') return [];
+      if (now() < s.endsAt) {
+        if (s.warned || !inWarnRange(remaining())) return [];
+        s.warned = true; save();
+        return [{ type: 'break_soon' }];
+      }
       const prevEnd = s.endsAt;
       const from = s.phase;
       advance();
@@ -81,7 +93,7 @@ export function createTimer({ now, durations, storage }) {
       return [{ type: 'phase_changed', from, to: s.phase, stale }];
     },
     snapshot() {
-      return { phase: s.phase, status: s.status, remainingMs: remaining(), completedWork: s.completedWork };
+      return { phase: s.phase, status: s.status, remainingMs: remaining(), completedWork: s.completedWork, warning: s.warned };
     },
     setDurations(next) {
       d = next;
@@ -89,6 +101,7 @@ export function createTimer({ now, durations, storage }) {
       if (s.status === 'idle') s.remainingMs = phaseMs(s.phase);
       else if (s.status === 'paused') s.remainingMs = clamp(s.remainingMs, s.phase);
       else s.endsAt = Math.min(s.endsAt, now() + phaseMs(s.phase));
+      if (s.warned && !inWarnRange(remaining())) s.warned = false;
       save();
     },
   };
