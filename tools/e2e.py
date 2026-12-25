@@ -892,8 +892,8 @@ def run_message_voice(browser):
         open_app(page)
         page.click("#home-clock")  # 最初のタッチで音を有効にする
         arrive(1, "あと10分で帰るよ")
-        check(f"読み上げ({service}): 文章を1回だけ音声サービスに送る", asked == ["あと10分で帰るよ"], str(asked))
-        check(f"読み上げ({service}): 文字は待たずに出る", page.is_visible("#msg-overlay"))
+        check(f"読み上げ({service}): 文章を口調を変えて1回だけ音声サービスに送る", asked == ["あと10分で帰るのだ"], str(asked))
+        check(f"読み上げ({service}): 文字は待たずに、送ったまま出る", page.is_visible("#msg-overlay") and page.inner_text("#msg-text") == "あと10分で帰るよ")
         check(f"読み上げ({service}): 通知音の間はまだ読まない", page.evaluate("window.__played") == [])
         page.clock.run_for(11000)
         page.wait_for_timeout(100)
