@@ -61,3 +61,8 @@ test('formatRain: 雨の予告の文', () => {
   assert.equal(formatRain({ timeMs: at('2026-11-12T15:00:00+09:00'), pop: 60, text: '雨' }), '15時ごろから雨（60%）');
   assert.equal(formatRain({ timeMs: at('2026-11-12T15:00:00+09:00'), pop: null, text: '雪' }), '15時ごろから雪');
 });
+
+test('記録の日時は月日と時刻（日本時間）', async () => {
+  const { formatStamp } = await import('../src/ui/format.js');
+  assert.equal(formatStamp(Date.parse('2026-12-25T00:05:00+09:00')), '12/25 00:05');
+});

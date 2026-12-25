@@ -15,13 +15,14 @@ import { createCachedSource } from './services/cache.js';
 import { loadWeather } from './services/weather.js';
 import { loadCalendar } from './services/calendar.js';
 import { sendPlug, sendHeartbeat } from './services/plug.js';
+import { loadPointsData, sendPointsOp, isPointsData, PEOPLE } from './services/points.js';
 import { nextRefreshDelay, withTimeout } from './services/refresh.js';
 import { createNotifier } from './ui/notify.js';
 import { createDimmer } from './ui/dim.js';
 import {
   renderHome, renderWeek, renderWeather, renderTimer, renderTabs, renderSettings, readSettingsForm,
   renderPowerStatus, renderReminderList, renderReminderErrors, readReminderForm, resetReminderForm,
-  renderPacking, renderPackingError, ADD_CHOICE,
+  renderPacking, renderPackingError, ADD_CHOICE, renderHomePoints, renderPoints,
 } from './ui/views.js';
 import { formatEventTime, formatClock } from './ui/format.js';
 
@@ -34,7 +35,7 @@ const POWER_CHECK_MS = 60000;
 const HEARTBEAT_MS = 10 * 60000;
 const BATTERY_WAIT_MS = 10000;
 const POWER_BUSY_LIMIT_MS = 90000;
-const SCREENS = ['home', 'week', 'packing', 'weather', 'settings', 'timer'];
+const SCREENS = ['home', 'week', 'packing', 'points', 'weather', 'settings', 'timer'];
 const demo = new URLSearchParams(location.search).has('demo');
 
 function memoryStorage(initial = {}) {
@@ -72,6 +73,23 @@ function demoData() {
     timerState: { phase: 'work', status: 'running', endsAt: DEMO_NOW + 18 * 60000 + 42000, remainingMs: 0, completedWork: 2 },
     reminders,
     battery: { level: 62, charging: true },
+    points: {
+      items: [
+        { id: 'd1', title: '言われてすぐ行動できた', points: 1 },
+        { id: 'd2', title: '言われてすぐ行動できなかった', points: -1 },
+        { id: 'd3', title: '自分で考えて行動できた', points: 1 },
+        { id: 'd4', title: '自分で考えて行動できなかった', points: -1 },
+        { id: 'd5', title: 'タイマーで行動できた', points: 1 },
+        { id: 'd6', title: 'タイマーで行動できなかった', points: -1 },
+        { id: 'd7', title: 'まみぞうにほめられた', points: 3 },
+        { id: 'd8', title: 'まみぞうに怒られた', points: -3 },
+      ],
+      scores: [12, 9],
+      history: [
+        [0, '自分で考えて行動できた', 1, 5], [1, 'まみぞうにほめられた', 3, 40], [1, 'タイマーで行動できなかった', -1, 130],
+        [0, '言われてすぐ行動できなかった', -1, 1500], [1, '得点を使った', -15, 1600],
+      ].map(([who, title, points, minutesAgo], i) => ({ id: `h${i}`, who, title, points, atMs: DEMO_NOW - minutesAgo * 60000 })),
+    },
     weather: { data: { current: { tempC: 16.4, code: 2 }, hours, tomorrow: { code: 63, maxC: 13.1, minC: 9.9 } }, updatedAt: DEMO_NOW - 5 * 60000, error: false },
     calendar: {
       data: [
@@ -186,6 +204,86 @@ async function packingSyncTick() {
   frame();
 }
 
+// ---- 得点 ----
+const POINTS_REFRESH_MS = 60000;
+let pointsOutdated = false;
+let pointsBusy = false;
+let pointsStatus = '';
+let nextPointsAt = 0;
+let pointsFetching = false;
+// 送信より前に始めた読み込みの結果で、送信後の表示を古い値に戻さないための番号
+let pointsVersion = 0;
+let pointsView = null;
+const validPoints = (d) => Boolean(d) && typeof d.canEdit === 'boolean' && isPointsData(d.data);
+let pointsSource = createPointsSource();
+function createPointsSource() {
+  const version = pointsVersion;
+  return createCachedSource({
+    key: 'desk.cache.points', storage, now, validate: validPoints,
+    load: async () => {
+      try {
+        const result = await loadPointsData(settings, timedFetch);
+        if (version !== pointsVersion) throw new Error('古い読み込み');
+        pointsOutdated = false;
+        return result;
+      } catch (error) {
+        if (error.code === 'outdated') pointsOutdated = true;
+        throw error;
+      }
+    },
+  });
+}
+function currentPoints() {
+  if (demo) return { data: { canEdit: true, data: demoState.points }, error: false };
+  return pointsView ?? pointsSource.current();
+}
+function setPointsView(value) {
+  pointsView = value;
+  if (value.data) storage.setItem('desk.cache.points', JSON.stringify({ data: value.data, updatedAt: now() }));
+}
+async function pointsTick() {
+  if (demo || !settings.relayUrl || pointsFetching || pointsBusy || document.visibilityState !== 'visible' || now() < nextPointsAt) return;
+  pointsFetching = true;
+  nextPointsAt = now() + POINTS_REFRESH_MS;
+  const version = pointsVersion;
+  const result = await pointsSource.refresh();
+  pointsFetching = false;
+  if (version === pointsVersion) pointsView = result;
+  else nextPointsAt = 0;
+  frame();
+}
+const POINTS_ERRORS = {
+  conflict: '得点が変わっていたので、使っていません。最新の得点を確かめてください',
+  too_many: '項目は12件までです',
+  not_found: 'ほかの端末で変わっていました。最新の内容にしました',
+  bad_request: '項目は20文字まで、点数は−99〜99（0以外）で入れてください',
+  network: '送れたか分かりません。「最近の記録」を確かめてから、もう一度押してください',
+};
+async function runPointsOp(op, done) {
+  if (pointsBusy || demo) return false;
+  pointsBusy = true;
+  pointsStatus = '送っています…';
+  pointsVersion += 1;
+  pointsSource = createPointsSource();
+  frame();
+  const result = await sendPointsOp(settings, op, timedFetch);
+  pointsBusy = false;
+  if (result.ok) {
+    pointsStatus = done;
+    setPointsView({ data: { canEdit: result.canEdit, data: result.data }, error: false });
+  } else {
+    pointsStatus = POINTS_ERRORS[result.error] ?? '記録できませんでした';
+  }
+  nextPointsAt = result.ok ? now() + POINTS_REFRESH_MS : 0;
+  frame();
+  return result.ok;
+}
+// 全角の数字と記号も受け付ける
+const toPoints = (text) => {
+  const normalized = String(text).normalize('NFKC').replace(/−/g, '-').trim();
+  return /^[+-]?\d+$/.test(normalized) ? Number(normalized) : NaN;
+};
+
 // ---- 通知 ----
 let flashTimeout = 0;
 function flash(kind) {
@@ -251,7 +349,7 @@ async function requestWakeLock() {
   wakeLockPending = false;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { requestWakeLock(); nextPackingSyncAt = 0; frame(); refreshDue(); }
+  if (document.visibilityState === 'visible') { requestWakeLock(); nextPackingSyncAt = 0; nextPointsAt = 0; frame(); refreshDue(); }
 });
 
 // ---- 電池と充電の自動制御 ----
@@ -384,6 +482,8 @@ function applyScreen() {
   document.body.dataset.screen = screen;
   lastInteraction = now();
   if (screen === 'packing') nextPackingSyncAt = 0;
+  if (screen === 'points' || screen === 'home') nextPointsAt = 0;
+  pointsStatus = '';
   renderTabs(document, screen);
   if (screen === 'settings') {
     renderSettings(document, { values: settings });
@@ -412,7 +512,17 @@ document.getElementById('settings-form').addEventListener('submit', (event) => {
   const input = readSettingsForm(document);
   const result = saveSettings(storage, input);
   if (!result.ok) { renderSettings(document, { values: input, errors: result.errors }); return; }
-  if (result.settings.relayUrl !== settings.relayUrl) resetPackingBase(storage);
+  if (result.settings.relayUrl !== settings.relayUrl) {
+    resetPackingBase(storage);
+    // 別の中継の得点と操作権限を持ち越さない
+    storage.setItem('desk.cache.points', 'null');
+    pointsVersion += 1;
+    pointsSource = createPointsSource();
+    pointsView = null;
+    pointsOutdated = false;
+    pointsStatus = '';
+  }
+  nextPointsAt = 0;
   settings = result.settings;
   nextPackingSyncAt = 0;
   timer.setDurations(toDurations(settings));
@@ -550,6 +660,36 @@ document.getElementById('pack-opt-form').addEventListener('submit', (event) => {
   commitPacking(result.data);
 });
 
+// ---- 得点の操作 ----
+const pointsScreen = document.getElementById('screen-points');
+pointsScreen.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action, id } = button.dataset;
+  if (action === 'award') {
+    const who = Number(button.dataset.who);
+    runPointsOp({ op: 'award', who, itemId: id }, `${PEOPLE[who]}に記録しました`);
+  } else if (action === 'use') {
+    const who = Number(button.dataset.who);
+    const score = Number(button.dataset.score);
+    const question = score > 0 ? `${PEOPLE[who]}の${score}点を使って0点にしますか？` : `${PEOPLE[who]}の得点（${score}点）を0点に戻しますか？`;
+    if (window.confirm(question)) runPointsOp({ op: 'use', who, score }, `${PEOPLE[who]}の得点を0にしました`);
+  } else if (action === 'undo') {
+    runPointsOp({ op: 'undo', entryId: id }, '取り消しました');
+  } else if (action === 'item_delete') {
+    if (window.confirm('この項目を削除しますか？（記録と得点は残ります）')) runPointsOp({ op: 'item_delete', id }, '削除しました');
+  } else if (action === 'item_update') {
+    const row = button.closest('.pt-item');
+    runPointsOp({ op: 'item_update', id, title: row.querySelector('[name=title]').value, points: toPoints(row.querySelector('[name=points]').value) }, '保存しました');
+  }
+});
+document.getElementById('pt-add').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const ok = await runPointsOp({ op: 'item_add', title: form.elements.title.value, points: toPoints(form.elements.points.value) }, '追加しました');
+  if (ok) form.reset();
+});
+
 // ---- データの更新 ----
 // 成功したら30分後、失敗したら1分後から間隔を倍にしながら取り直す
 const feeds = [weatherSource, calendarSource].map((source) => ({ source, failures: 0, nextAt: 0, busy: false, again: false }));
@@ -570,7 +710,7 @@ function refreshAll() {
 function refreshDue() {
   for (const feed of feeds) if (!feed.busy && now() >= feed.nextAt) refreshFeed(feed);
 }
-window.addEventListener('online', () => { nextPackingSyncAt = 0; refreshAll(); });
+window.addEventListener('online', () => { nextPackingSyncAt = 0; nextPointsAt = 0; refreshAll(); });
 
 // ---- 1秒ごとの処理 ----
 function phaseTotalMs(phase) {
@@ -633,13 +773,17 @@ function frame() {
   });
 
   const screen = document.body.dataset.screen;
+  guarded(() => { document.querySelector('#tabs [data-tab=points]').hidden = currentPoints().data?.canEdit !== true; });
   const totalMs = phaseTotalMs(snap.phase);
   if (screen === 'home') {
     guarded(() => renderHome(document, { nowMs, weather: weatherSource.current(), calendar, timer: snap, totalMs, settings, battery }));
+    guarded(() => renderHomePoints(document, { points: currentPoints(), settings, outdated: pointsOutdated }));
   } else if (screen === 'week') {
     guarded(() => renderWeek(document, { nowMs, calendar, reminders, settings }));
   } else if (screen === 'packing') {
     guarded(() => renderPacking(document, { nowMs, calendar, packing, settings, adding: packingAdding, notice: packageNotice, selected: packageSelected, open: packingOpen, syncText: packingSyncText }));
+  } else if (screen === 'points') {
+    guarded(() => renderPoints(document, { points: currentPoints(), settings, outdated: pointsOutdated, busy: pointsBusy, status: pointsStatus }));
   } else if (screen === 'weather') {
     guarded(() => renderWeather(document, { nowMs, weather: weatherSource.current(), settings }));
   } else if (screen === 'timer') {
@@ -653,7 +797,7 @@ function frame() {
 updateSoundHint();
 if (!demo) {
   // 最初の描画より先に周期処理を始める（描画が失敗しても時計と再取得が動くように）
-  setInterval(() => { frame(); refreshDue(); guarded(powerTick); packingSyncTick(); }, 1000);
+  setInterval(() => { frame(); refreshDue(); guarded(powerTick); packingSyncTick(); pointsTick(); }, 1000);
   refreshAll();
   requestWakeLock();
   startBattery();

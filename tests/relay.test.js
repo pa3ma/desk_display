@@ -238,3 +238,98 @@ test('スマホ用トークン: 短い値と、削除した後は使えない', 
   assert.deepEqual(call({ token: PHONE }), { error: 'unauthorized' });
   assert.deepEqual(post({ token: PHONE, action: 'packing' }, { rev: 0, data: packingDoc(1) }), { error: 'unauthorized' });
 });
+
+// ---------- 得点 ----------
+const postPoints = (token, body) => post({ token, action: 'points' }, body);
+const phone = (body) => { props.set('PHONE_TOKEN', PHONE); return postPoints(PHONE, body); };
+const getPoints = (token) => call({ token, action: 'points' });
+
+test('得点: 初期状態は0点とプリセット8項目で、タブレット用は読むだけ、スマホ用は操作できる', () => {
+  const owner = getPoints(TOKEN);
+  assert.equal(owner.canEdit, false);
+  assert.deepEqual(owner.data.scores, [0, 0]);
+  assert.deepEqual(owner.data.history, []);
+  assert.deepEqual(owner.data.items.map((i) => [i.title, i.points]), [
+    ['言われてすぐ行動できた', 1], ['言われてすぐ行動できなかった', -1],
+    ['自分で考えて行動できた', 1], ['自分で考えて行動できなかった', -1],
+    ['タイマーで行動できた', 1], ['タイマーで行動できなかった', -1],
+    ['まみぞうにほめられた', 3], ['まみぞうに怒られた', -3],
+  ]);
+  props.set('PHONE_TOKEN', PHONE);
+  assert.equal(getPoints(PHONE).canEdit, true);
+});
+
+test('得点: タブレット用トークンと不正なトークンでは操作できない', () => {
+  assert.deepEqual(postPoints(TOKEN, { op: 'award', who: 0, itemId: 'd1' }), { error: 'forbidden' });
+  assert.deepEqual(postPoints('wrong', { op: 'award', who: 0, itemId: 'd1' }), { error: 'unauthorized' });
+  assert.deepEqual(getPoints(TOKEN).data.scores, [0, 0]);
+});
+
+test('得点: 付けると合計が変わり、直近5件だけを新しい順に残す', () => {
+  for (let i = 0; i < 6; i++) phone({ op: 'award', who: 0, itemId: 'd1' });
+  const out = phone({ op: 'award', who: 1, itemId: 'd2' });
+  assert.deepEqual(out.data.scores, [6, -1]);
+  assert.equal(out.data.history.length, 5);
+  assert.deepEqual(out.data.history[0], { id: 'h7', who: 1, title: '言われてすぐ行動できなかった', points: -1, atMs: NOW });
+  assert.equal(out.data.history[4].id, 'h3');
+  assert.deepEqual(getPoints(TOKEN).data, out.data);
+});
+
+test('得点: 取り消すと点が戻り、記録が消える', () => {
+  phone({ op: 'award', who: 1, itemId: 'd1' });
+  const out = phone({ op: 'undo', entryId: 'h1' });
+  assert.deepEqual(out.data.scores, [0, 0]);
+  assert.deepEqual(out.data.history, []);
+  assert.deepEqual(phone({ op: 'undo', entryId: 'h1' }), { error: 'not_found' });
+});
+
+test('得点: 項目の追加・変更・削除。過去の記録は変わらない', () => {
+  let out = phone({ op: 'item_add', title: ' 宿題を自分で始めた ', points: 3 });
+  const id = out.data.items.at(-1).id;
+  assert.equal(out.data.items.at(-1).title, '宿題を自分で始めた');
+  phone({ op: 'award', who: 0, itemId: id });
+  out = phone({ op: 'item_update', id, title: '宿題', points: -2 });
+  assert.deepEqual(out.data.items.at(-1), { id, title: '宿題', points: -2 });
+  out = phone({ op: 'item_delete', id });
+  assert.equal(out.data.items.some((i) => i.id === id), false);
+  assert.equal(out.data.history[0].title, '宿題を自分で始めた');
+  assert.deepEqual(out.data.scores, [3, 0]);
+});
+
+test('得点: 不正な入力と件数の上限', () => {
+  for (const body of [{ op: 'award', who: 2, itemId: 'd1' }, { op: 'item_add', title: '', points: 1 }, { op: 'item_add', title: 'x'.repeat(21), points: 1 },
+    { op: 'item_add', title: 'x', points: 0 }, { op: 'item_add', title: 'x', points: 100 }, { op: 'item_add', title: 'x', points: 1.5 }, { op: 'what' }]) {
+    assert.deepEqual(phone(body), { error: 'bad_request' }, JSON.stringify(body));
+  }
+  assert.deepEqual(phone({ op: 'award', who: 0, itemId: 'nope' }), { error: 'not_found' });
+  for (let i = 0; i < 4; i++) assert.equal(phone({ op: 'item_add', title: `項目${i}`, points: 1 }).ok, true);
+  assert.deepEqual(phone({ op: 'item_add', title: '多すぎ', points: 1 }), { error: 'too_many' });
+});
+
+test('得点: 使うとその人だけ0になり、記録に残る。取り消すと戻る', () => {
+  phone({ op: 'award', who: 0, itemId: 'd7' });
+  phone({ op: 'award', who: 1, itemId: 'd1' });
+  let out = phone({ op: 'use', who: 0, score: 3 });
+  assert.deepEqual(out.data.scores, [0, 1]);
+  assert.deepEqual(out.data.history[0], { id: 'h3', who: 0, title: '得点を使った', points: -3, atMs: NOW });
+  phone({ op: 'award', who: 0, itemId: 'd1' });
+  out = phone({ op: 'undo', entryId: 'h3' });
+  assert.deepEqual(out.data.scores, [4, 1]);
+});
+
+test('得点: マイナスの得点も0に戻せる', () => {
+  phone({ op: 'award', who: 1, itemId: 'd8' });
+  const out = phone({ op: 'use', who: 1, score: -3 });
+  assert.deepEqual(out.data.scores, [0, 0]);
+  assert.equal(out.data.history[0].title, '得点を0に戻した');
+  assert.equal(out.data.history[0].points, 3);
+});
+
+test('得点: 確認した得点と違うとき・0点・権限がないときは使えない', () => {
+  phone({ op: 'award', who: 0, itemId: 'd7' });
+  assert.deepEqual(phone({ op: 'use', who: 0, score: 2 }), { error: 'conflict' });
+  assert.deepEqual(phone({ op: 'use', who: 1, score: 0 }), { error: 'bad_request' });
+  assert.deepEqual(phone({ op: 'use', who: 2, score: 3 }), { error: 'bad_request' });
+  assert.deepEqual(postPoints(TOKEN, { op: 'use', who: 0, score: 3 }), { error: 'forbidden' });
+  assert.deepEqual(getPoints(TOKEN).data.scores, [3, 0]);
+});
