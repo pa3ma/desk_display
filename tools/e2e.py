@@ -874,6 +874,7 @@ def run_message(browser):
         if not can_send:
             page.wait_for_selector("#msg-overlay", state="visible")
             check("伝言(タブレット): 大きく表示する", page.inner_text("#msg-text") == "あと10分で帰るよ")
+            check("伝言(タブレット): 音が有効でないことを知らせる", "音が有効になっていません" in page.inner_text("#msg-voice"), page.inner_text("#msg-voice"))
             check("伝言(タブレット): 送信タブは出ない", not page.is_visible("#tabs [data-tab=message]"))
             page.screenshot(path=str(ROOT / "out/message-tablet.png"))
             page.click("#msg-read")
@@ -939,11 +940,15 @@ def run_message_voice(browser):
         page.wait_for_timeout(100)
         expected = ["https://audio1.tts.quest/1.mp3"] if service == "ok" else []
         check(f"読み上げ({service}): 通知音のあとの再生", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
+        page.clock.run_for(1000)
+        voice = page.inner_text("#msg-voice")
+        check(f"読み上げ({service}): 結果を画面に出す", ("読み上げました" if service == "ok" else "つながりません") in voice, voice)
         if service == "ok":
             arrive(2, "やっぱり20分")
             page.click("#msg-text")
             page.clock.run_for(12000)
             page.wait_for_timeout(100)
+            check("読み上げ: 触れて止めたことを画面に出す", "止めました" in page.inner_text("#msg-voice"), page.inner_text("#msg-voice"))
             check("読み上げ: 画面に触れたら、そのあと読まない", page.evaluate("window.__played") == expected and len(asked) == 2,
                   str(page.evaluate("window.__played")))
         check(f"読み上げ({service}): エラーなし", not errors, str(errors))

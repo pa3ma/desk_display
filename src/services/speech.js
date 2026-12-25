@@ -14,16 +14,20 @@ function trustedUrl(text) {
   }
 }
 
-// 作れないときは null（呼び出し側は通知音だけで知らせる）
+// 成功は { url }、失敗は理由つきの { error: 'busy' | 'response' | 'network' }（呼び出し側は通知音だけで知らせる）
 export async function requestSpeech(text, { fetchFn = fetch, wait }) {
-  const url = `${API}?${new URLSearchParams({ speaker: SPEAKER, text })}`;
+  const api = `${API}?${new URLSearchParams({ speaker: SPEAKER, text })}`;
   try {
     for (let i = 1; i <= MAX_TRIES; i++) {
-      const json = await (await fetchFn(url)).json(); // 混雑中（429）も本文に待ち時間が入っている
-      if (json?.success === true) return trustedUrl(json.mp3StreamingUrl);
-      if (!(json?.retryAfter <= MAX_WAIT_SEC) || i === MAX_TRIES) return null;
+      const json = await (await fetchFn(api)).json(); // 混雑中（429）も本文に待ち時間が入っている
+      const url = json?.success === true ? trustedUrl(json.mp3StreamingUrl) : null;
+      if (url) return { url };
+      if (typeof json?.retryAfter !== 'number') return { error: 'response' };
+      if (json.retryAfter > MAX_WAIT_SEC || i === MAX_TRIES) break;
       await wait((json.retryAfter + 1) * 1000);
     }
-  } catch { /* 通信できなければ通知音だけにする */ }
-  return null;
+    return { error: 'busy' };
+  } catch {
+    return { error: 'network' };
+  }
 }

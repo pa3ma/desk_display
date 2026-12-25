@@ -376,6 +376,8 @@ body[data-points="true"] .home-weather { padding-top: 4vmin; }
 #msg-overlay[hidden] { display: none; }
 .msg-text { font-size: 9vmin; font-weight: 700; overflow-wrap: anywhere; }
 .msg-time { color: var(--amber); font-size: 4vmin; }
+.msg-voice { font-size: max(14px, 2.8vmin); opacity: .8; }
+.msg-voice:empty { display: none; }
 #msg-read { min-width: 50vmin; min-height: 12vmin; font-size: 5vmin; }
 #screen-message h1 { font-size: max(22px, 5vmin); font-weight: 500; }
 #screen-message button { font-size: max(15px, 3vmin); min-height: max(52px, 8vmin); }
