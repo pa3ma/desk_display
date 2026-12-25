@@ -5,6 +5,9 @@ const PATTERNS = {
   break_end: [[880, 0], [660, 0.25]],
   event: [[990, 0], [990, 0.3]],
   break_soon: [[770, 0], [770, 0.3]],
+  prepare: [[660, 0], [880, 0.3]],
+  depart: [[880, 0], [1100, 0.3]],
+  message: [[1100, 0], [880, 0.3]],
 };
 const TONE_SEC = 0.18;
 const TONE_TAIL_SEC = 0.02;
@@ -15,7 +18,7 @@ const LONG_REPEATS = 7;
 const ALARM_VOLUME = 0.95;
 // 予告は本番の通知と聞き分けられるよう、控えめにする
 const WARN_VOLUME = 0.4;
-const LONG_KINDS = new Set(['work_end', 'break_end', 'event']);
+const LONG_KINDS = new Set(['work_end', 'break_end', 'event', 'depart', 'message']);
 
 // タイマーの予告と終了は音声で知らせる。終了は聞き逃さないよう繰り返す
 const VOICE_REPEATS = { break_soon: 1, work_end: 3, break_end: 3 };
@@ -122,7 +125,7 @@ export function createNotifier({ audioContextFactory, flash, onStateChange = () 
         const warn = kind === 'break_soon';
         // 予告は短い音のあとに音声。終了は音声だけ
         if (!buffer || warn) {
-          const volume = warn ? WARN_VOLUME : ALARM_VOLUME;
+          const volume = warn || kind === 'prepare' ? WARN_VOLUME : ALARM_VOLUME;
           for (const [freq, offset] of schedule(kind)) tone(freq, offset, volume, output);
         }
         if (!buffer) return;

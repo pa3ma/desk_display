@@ -110,6 +110,20 @@
     </div>
   </main>
 
+  <!-- 伝言を送る（スマホ用の中継URLを入れた端末だけで使える） -->
+  <main id="screen-message" class="screen">
+    <div class="points-inner">
+      <h1>伝言を送る</h1>
+      <p class="help">卓上ディスプレイに、通知音と大きな文字で出ます（約30秒で届きます）。</p>
+      <form id="msg-form" novalidate>
+        <label>伝言（60文字まで）<input name="text" maxlength="60" autocomplete="off" placeholder="あと10分で帰るよ"></label>
+        <div class="controls"><button type="submit" class="primary">送る</button></div>
+      </form>
+      <p class="pt-status" id="msg-status" role="status"></p>
+      <p class="help" id="msg-last"></p>
+    </div>
+  </main>
+
   <!-- 24時間の天気 -->
   <main id="screen-weather" class="screen">
     <div id="w-body" class="w-body">
@@ -156,7 +170,8 @@
           <legend>Googleカレンダー</legend>
           <p class="help">中継スクリプトのURL（末尾に ?token=… が付いたもの）を貼り付けます。URLはこの端末の中にだけ保存されます。</p>
           <label>中継URL<input name="relayUrl" type="password" autocomplete="new-password" spellcheck="false"><span class="error" data-error="relayUrl"></span></label>
-          <label>予定の何分前に知らせるか<input name="notifyLeadMin" inputmode="numeric"><span class="error" data-error="notifyLeadMin"></span></label>
+          <label>出発の声かけ（予定の何分前）<input name="notifyLeadMin" inputmode="numeric"><span class="error" data-error="notifyLeadMin"></span></label>
+          <label>準備の声かけ（予定の何分前・0は知らせない）<input name="prepareLeadMin" inputmode="numeric"><span class="error" data-error="prepareLeadMin"></span></label>
         </fieldset>
 
         <fieldset>
@@ -231,9 +246,16 @@
     <a href="#week" data-tab="week">予定</a>
     <a href="#packing" data-tab="packing">持ち物</a>
     <a href="#points" data-tab="points" hidden>得点</a>
+    <a href="#message" data-tab="message" hidden>伝言</a>
     <a href="#weather" data-tab="weather">天気</a>
     <a href="#settings" data-tab="settings">設定</a>
   </nav>
+
+  <div id="msg-overlay" role="alertdialog" aria-labelledby="msg-text" hidden>
+    <p class="msg-time" id="msg-time"></p>
+    <p class="msg-text" id="msg-text"></p>
+    <button type="button" class="primary" id="msg-read">読んだ</button>
+  </div>
 
   <p id="toast" role="status" hidden></p>
   <div id="flash" aria-hidden="true"></div>

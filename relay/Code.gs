@@ -8,6 +8,7 @@
  *  2. 登録した1台の SwitchBot プラグを入れる／切る（タブレットの充電制御用）。
  *  3. アプリからの連絡が30分途絶えたら、プラグを自動で入れる（電池切れ防止）。
  *  4. 持ち物確認表のデータを預かり、タブレットとスマホなどの間で同じ内容にする。
+ *  6. スマホからの伝言（最新の1件）を預かる。送れるのは PHONE_TOKEN の URL だけ。
  *  5. 2人分の得点を預かる。付ける・使う（0にする）・取り消す・項目の設定は、PHONE_TOKEN の URL だけができる。
  *
  * デプロイ手順（初回）:
@@ -44,6 +45,8 @@ var DAY_MS = 24 * 60 * 60 * 1000;
 var PACKING_CHUNK_CHARS = 2500;
 var PACKING_MAX_CHARS = 120000;
 var POINTS_KEY = 'POINTS';
+var MESSAGE_KEY = 'MESSAGE';
+var MESSAGE_MAX = 60;
 var POINTS_HISTORY = 5;
 var POINTS_MAX_ITEMS = 12;
 var POINTS_TITLE_MAX = 20;
@@ -73,10 +76,11 @@ function doGet(e) {
   var role = roleOf_(params.token);
   if (!role) return json_({ error: 'unauthorized' });
   var action = params.action || 'events';
-  if (role === 'phone' && action !== 'events' && action !== 'packing' && action !== 'points') return json_({ error: 'forbidden' });
+  if (role === 'phone' && action !== 'events' && action !== 'packing' && action !== 'points' && action !== 'message') return json_({ error: 'forbidden' });
   if (action === 'events') return json_(listEvents_());
   if (action === 'packing') return json_(readPacking_());
   if (action === 'points') return json_(pointsReply_(role, readPoints_()));
+  if (action === 'message') return json_(messageReply_(role, readMessage_()));
   if (action === 'heartbeat') {
     markSeen_();
     return json_({ ok: true });
@@ -96,6 +100,7 @@ function doPost(e) {
   var role = roleOf_(params.token);
   if (!role) return json_({ error: 'unauthorized' });
   if (params.action === 'points') return json_(changePoints_(role, e));
+  if (params.action === 'message') return json_(changeMessage_(role, e));
   if (params.action !== 'packing') return json_({ error: 'bad_request' });
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ error: 'bad_request' }); }
@@ -253,6 +258,45 @@ function changePoints_(role, e) {
   }
 }
 
+// ---------- 伝言（最新の1件だけを預かる） ----------
+
+function messageReply_(role, message) {
+  return { ok: true, canSend: role === 'phone', message: message };
+}
+
+function readMessage_() {
+  var raw = props_().getProperty(MESSAGE_KEY);
+  return raw ? JSON.parse(raw) : null;
+}
+
+/** 送る（スマホ用トークンだけ）と、読んだ記録（どちらのトークンでも） */
+function changeMessage_(role, e) {
+  var op;
+  try { op = JSON.parse(e.postData.contents); } catch (err) { return { error: 'bad_request' }; }
+  if (!op || typeof op !== 'object') return { error: 'bad_request' };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { error: 'busy' };
+  try {
+    var message = readMessage_();
+    if (op.op === 'send') {
+      if (role !== 'phone') return { error: 'forbidden' };
+      var text = typeof op.text === 'string' ? op.text.trim() : '';
+      if (text.length < 1 || text.length > MESSAGE_MAX) return { error: 'bad_request' };
+      var at = nowMs_();
+      message = { id: 'm' + at, text: text, atMs: at, readAtMs: null };
+    } else if (op.op === 'read') {
+      if (!message || message.id !== op.id) return { error: 'not_found' };
+      if (message.readAtMs === null) message.readAtMs = nowMs_();
+    } else {
+      return { error: 'bad_request' };
+    }
+    props_().setProperty(MESSAGE_KEY, JSON.stringify(message));
+    return messageReply_(role, message);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** 今日の0時（日本時間）から WINDOW_DAYS 日間 */
 function weekWindow_(nowMs) {
   var startMs = Math.floor((nowMs + JST_OFFSET_MS) / DAY_MS) * DAY_MS - JST_OFFSET_MS;
@@ -277,7 +321,8 @@ function listEvents_() {
   var out = [];
   calendars_().forEach(function (calendar) {
     calendar.getEvents(range.start, range.end).forEach(function (ev) {
-      var id = ev.getId();
+      // 繰り返し予定は全部の回が同じ ID になるので、開始時刻を付けて区別する
+      var id = ev.isRecurringEvent() ? ev.getId() + '_' + ev.getStartTime().getTime() : ev.getId();
       if (seen[id]) return;
       seen[id] = true;
       out.push({

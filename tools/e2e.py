@@ -300,13 +300,16 @@ def run_notifications(browser):
     page, state, errors = new_page(browser, settings={})
     open_app(page)
     check("予定: 中継から取得してホームに表示", "設計レビュー" in page.inner_text("#c-events"), page.inner_text("#c-events"))
-    page.clock.run_for(4 * 60000 + 58000)
+    page.clock.run_for(1000)
+    check("準備の声かけ: 30分前の時間帯に帯が出る", "そろそろ準備" in page.inner_text("#toast"), page.inner_text("#toast"))
+    page.click("#toast")
+    page.clock.run_for(4 * 60000 + 57000)
     check("通知前: まだ帯は出ていない", not page.is_visible("#toast"))
     page.clock.run_for(2500)
     check("通知: 開始10分前に帯が出る", page.is_visible("#toast"))
     check("通知: 同時刻の予定は両方とも帯に出る",
           "設計レビュー" in page.inner_text("#toast") and "部品の受け取り" in page.inner_text("#toast"), page.inner_text("#toast"))
-    check("通知: 明滅している", page.evaluate("document.body.dataset.flash") == "event")
+    check("通知: 明滅している", page.evaluate("document.body.dataset.flash") == "depart")
     page.clock.run_for(30000)
     check("通知: 5分以上放置していても暗くならない", not body_has(page, "dim"))
     page.clock.run_for(40000)
@@ -504,7 +507,7 @@ def run_rain_and_night(browser):
     page.context.close()
 
     late = [{"id": "n1", "title": "夜の予定", "start": "2026-11-12T14:15:00.000Z", "end": "2026-11-12T15:00:00.000Z", "allDay": False}]
-    page, state, errors = new_page(browser, start="2026-11-12T23:00:00+09:00", settings={}, events=late)
+    page, state, errors = new_page(browser, start="2026-11-12T23:00:00+09:00", settings={"prepareLeadMin": 0}, events=late)
     open_app(page)
     page.clock.run_for(25000)
     check("夜間: 30秒たつ前は明るい", not body_has(page, "dim"))
@@ -805,6 +808,51 @@ def run_points(browser):
         page.context.close()
 
 
+def run_message(browser):
+    for can_send in (False, True):
+        page, state, errors = new_page(browser, start="2026-11-12T10:00:00+09:00", settings=BASE_SETTINGS)
+        at = 1794445200000  # 2026-11-12 10:00 (JST)
+        data = {"message": None if can_send else {"id": "m1", "text": "あと10分で帰るよ", "atMs": at, "readAtMs": None}, "posts": []}
+
+        def on_message(route):
+            if "action=message" not in route.request.url:
+                route.fallback()
+                return
+            if route.request.method == "POST":
+                op = json.loads(route.request.post_data)
+                data["posts"].append(op)
+                if op["op"] == "send":
+                    data["message"] = {"id": "m2", "text": op["text"], "atMs": at, "readAtMs": None}
+                else:
+                    data["message"]["readAtMs"] = at
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"ok": True, "canSend": can_send, "message": data["message"]}))
+
+        page.route("https://script.google.com/**", on_message)
+        open_app(page)
+        if not can_send:
+            page.wait_for_selector("#msg-overlay", state="visible")
+            check("伝言(タブレット): 大きく表示する", page.inner_text("#msg-text") == "あと10分で帰るよ")
+            check("伝言(タブレット): 送信タブは出ない", not page.is_visible("#tabs [data-tab=message]"))
+            page.screenshot(path=str(ROOT / "out/message-tablet.png"))
+            page.click("#msg-read")
+            page.wait_for_selector("#msg-overlay", state="hidden")
+            page.wait_for_timeout(2000)
+            check("伝言(タブレット): 読んだことを送る", data["posts"] == [{"op": "read", "id": "m1"}], str(data["posts"]))
+        else:
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_selector("#tabs [data-tab=message]", state="visible")
+            go(page, "message")
+            page.fill("#msg-form [name=text]", "帰るよ")
+            page.click("#msg-form button")
+            page.wait_for_function("document.getElementById('msg-status').textContent === '送りました'")
+            check("伝言(スマホ): 送って未読と分かる", "まだ読まれていません" in page.inner_text("#msg-last"))
+            check("伝言(スマホ): 自分の端末には出さない", not page.is_visible("#msg-overlay"))
+            page.screenshot(path=str(ROOT / "out/message-phone.png"))
+        check("伝言: エラーなし", not errors, str(errors))
+        page.context.close()
+
+
 def main() -> int:
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1"],
@@ -816,7 +864,8 @@ def main() -> int:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
-                             run_packing_packages, run_points):
+                             run_packing_packages, run_points,
+                             run_message):
                 scenario(browser)
             browser.close()
     finally:

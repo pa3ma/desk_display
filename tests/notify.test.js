@@ -210,3 +210,15 @@ test('予定の通知音は電子音のまま', async () => {
   assert.ok(log.tones >= 14);
   assert.equal(sources.length, 0);
 });
+
+test('出発と伝言の音は約10秒、準備の音は短く控えめ', () => {
+  for (const kind of ['depart', 'message']) {
+    const { n, log } = unlocked();
+    n.notify(kind);
+    assert.ok(Math.max(...log.stops) >= 9.8, kind);
+  }
+  const { n, log } = unlocked();
+  n.notify('prepare');
+  assert.ok(Math.max(...log.stops) < 2);
+  assert.ok(Math.max(...log.volumes) <= 0.5);
+});

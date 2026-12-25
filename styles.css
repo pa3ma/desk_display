@@ -47,6 +47,7 @@ body[data-screen="weather"] #screen-weather { display: flex; }
 body[data-screen="timer"] #screen-timer { display: flex; }
 body[data-screen="packing"] #screen-packing { display: block; overflow-y: auto; }
 body[data-screen="settings"] #screen-settings { display: block; overflow-y: auto; }
+body[data-screen="message"] #screen-message { display: block; overflow-y: auto; }
 
 .message { font-size: 3vmin; }
 .message:empty, .status:empty { display: none; }
@@ -355,3 +356,13 @@ body[data-points="true"] .home-weather { padding-top: 4vmin; }
   body[data-points="true"] .score-items { grid-template-columns: 1fr; }
   body[data-points="true"] .battery { top: auto; bottom: 1vmin; right: auto; left: var(--pad); }
 }
+
+/* 伝言 */
+#msg-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; padding: 6vmin; background: var(--ground); text-align: center; overflow-y: auto; }
+#msg-overlay[hidden] { display: none; }
+.msg-text { font-size: 9vmin; font-weight: 700; overflow-wrap: anywhere; }
+.msg-time { color: var(--amber); font-size: 4vmin; }
+#msg-read { min-width: 50vmin; min-height: 12vmin; font-size: 5vmin; }
+#screen-message h1 { font-size: max(22px, 5vmin); font-weight: 500; }
+#screen-message button { font-size: max(15px, 3vmin); min-height: max(52px, 8vmin); }
+#msg-form input { font-size: max(16px, 3.4vmin); min-height: max(52px, 8vmin); }
