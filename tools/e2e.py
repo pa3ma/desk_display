@@ -447,6 +447,46 @@ def run_packing(browser):
     page.context.close()
 
 
+# ------------------------------------------------------------------ 2人の名前（端末の設定）
+def run_person_names(browser):
+    # 名前の欄ができる前に保存された設定と持ち物を、そのまま引き継ぐ
+    saved = {"options": ["水筒", "タオル"], "lists": {"e1": {"startMs": 1794446100000, "rows": [
+        {"item": "水筒", "c1": True, "c2": False}, {"item": "タオル", "c1": True, "c2": True}]}}}
+    page, state, errors = points_page(browser, can_edit=True, storage={"desk.packing": json.dumps(saved)})
+    section = page.locator("#pack-events > section").first
+    summary = lambda: section.locator(".pack-sum").inner_text()
+    go(page, "packing")
+    check("名前: 未設定なら仮の名前で、保存済みのチェックが残る", summary() == "2件　Aさん 2/2　Bさん 1/2", summary())
+
+    go(page, "settings")
+    page.fill("[name=personA]", "一二三四五六七")
+    page.click("#settings-form button[type=submit]")
+    check("名前: 7文字はエラー", "6文字まで" in page.inner_text("[data-error=personA]") and screen(page) == "settings")
+    page.fill("[name=personA]", "太郎")
+    page.fill("[name=personB]", "花子")
+    page.click("#settings-form button[type=submit]")
+    page.wait_for_function("document.body.dataset.screen === 'home'")
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("名前: ホームの得点と記録に出る", page.locator(".score-name").all_inner_texts() == ["太郎", "花子"]
+          and page.locator(".sh-name").all_inner_texts()[:2] == ["太郎", "花子"])
+    go(page, "points")
+    check("名前: 得点の操作画面に出る", "太郎　3点" in page.locator(".pt-person h2").first.inner_text())
+    go(page, "packing")
+    check("名前: 名前を変えてもチェックはそのまま", summary() == "2件　太郎 2/2　花子 1/2", summary())
+    section.locator(".pack-toggle").click()
+    check("名前: 表の見出しに出る", section.locator("th").all_inner_texts() == ["もちもの", "個数", "太郎", "花子"])
+    check("名前: チェック欄が元の並びのまま", [section.locator(f"input[data-field={f}]").nth(i).is_checked() for i in (0, 1) for f in ("c1", "c2")]
+          == [True, False, True, True])
+    page.reload()
+    page.wait_for_timeout(300)
+    go(page, "packing")
+    check("名前: 再読み込みしても残る", summary() == "2件　太郎 2/2　花子 1/2", summary())
+    check("名前: 中継に名前を送らない", not any("太郎" in json.dumps(p, ensure_ascii=False) for p in state["posts"]))
+    check("名前: ページのエラーなし", not errors, "; ".join(errors))
+    page.context.close()
+
+
 # ------------------------------------------------------------------ 持ち物のパッケージ（大分類）
 def run_packing_packages(browser):
     page, state, errors = new_page(browser, settings={}, events=EVENTS)
@@ -698,8 +738,8 @@ def run_recovery_and_touch(browser):
 
 
 # ------------------------------------------------------------------ 得点
-def points_page(browser, *, can_edit, items=None, outdated=False, size=None):
-    page, state, errors = new_page(browser, settings={})
+def points_page(browser, *, can_edit, items=None, outdated=False, size=None, storage=None):
+    page, state, errors = new_page(browser, settings={}, storage=storage)
     if size:
         page.set_viewport_size({"width": size[0], "height": size[1]})
     data = {"items": items or [{"id": "d1", "title": "良いことをした", "points": 1}, {"id": "d3", "title": "悪いことをした", "points": -1}],
@@ -921,7 +961,7 @@ def main() -> int:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
-                             run_packing_packages, run_points,
+                             run_packing_packages, run_points, run_person_names,
                              run_message, run_message_voice):
                 scenario(browser)
             browser.close()

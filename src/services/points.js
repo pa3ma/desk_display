@@ -2,9 +2,6 @@
 // URL にはトークンが含まれるため、エラーやログに URL を出さない。
 import { relayUrlFor } from './plug.js';
 
-// 公開コードなので、個人を指す名前は書かない。並び順は保存データ（who: 0/1、持ち物の c1/c2）と対応する
-export const PEOPLE = ['Aさん', 'Bさん'];
-
 const isText = (v) => typeof v === 'string' && v !== '';
 const isItem = (i) => Boolean(i) && isText(i.id) && isText(i.title) && Number.isInteger(i.points);
 const isEntry = (h) => isItem(h) && (h.who === 0 || h.who === 1) && Number.isFinite(h.atMs);

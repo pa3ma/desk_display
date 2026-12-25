@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, loadSettings, saveSettings, toDurations } from '../src/core/settings.js';
+import { DEFAULTS, loadSettings, saveSettings, toDurations, personNames } from '../src/core/settings.js';
 import { fakeStorage } from './helpers.js';
 
 test('DEFAULTS は仕様の既定値', () => {
@@ -8,7 +8,7 @@ test('DEFAULTS は仕様の既定値', () => {
     latitude: null, longitude: null, relayUrl: '', workMin: 25, shortBreakMin: 5,
     longBreakMin: 15, cyclesBeforeLong: 4, notifyLeadMin: 10, prepareLeadMin: 30, dimAfterMin: 5,
     nightEnabled: true, nightStart: '22:00', nightEnd: '07:00',
-    plugEnabled: false, plugLow: 35, plugHigh: 80,
+    plugEnabled: false, plugLow: 35, plugHigh: 80, personA: '', personB: '',
   });
 });
 
@@ -98,4 +98,28 @@ test('loadSettings: 保存済みの false は false のまま読む', () => {
   saveSettings(storage, { ...DEFAULTS, nightEnabled: false, plugEnabled: true });
   const s = loadSettings(storage);
   assert.equal(s.nightEnabled, false); assert.equal(s.plugEnabled, true);
+});
+
+test('personNames: 未設定なら仮の名前、入れてあればその名前', () => {
+  assert.deepEqual(personNames(DEFAULTS), ['Aさん', 'Bさん']);
+  assert.deepEqual(personNames({ ...DEFAULTS, personB: '花子' }), ['Aさん', '花子']);
+});
+
+test('名前の欄がない以前の保存データは、ほかの設定を残したまま読める', () => {
+  const settings = loadSettings(fakeStorage({ 'desk.settings': JSON.stringify({ workMin: 50 }) }));
+  assert.equal(settings.workMin, 50);
+  assert.deepEqual(personNames(settings), ['Aさん', 'Bさん']);
+});
+
+test('saveSettings: 名前は前後の空白を除いて保存し、空なら仮の名前に戻る', () => {
+  const storage = fakeStorage();
+  assert.equal(saveSettings(storage, { ...DEFAULTS, personA: '　太郎 ', personB: ' ' }).ok, true);
+  assert.deepEqual(personNames(loadSettings(storage)), ['太郎', 'Bさん']);
+});
+
+test('saveSettings: 名前は6文字まで', () => {
+  const storage = fakeStorage();
+  assert.equal(saveSettings(storage, { ...DEFAULTS, personA: '一二三四五六' }).ok, true);
+  const r = saveSettings(storage, { ...DEFAULTS, personA: '一二三四五六七' });
+  assert.equal(r.ok, false); assert.ok(r.errors.personA);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePoints, loadPointsData, sendPointsOp, PEOPLE } from '../src/services/points.js';
+import { parsePoints, loadPointsData, sendPointsOp } from '../src/services/points.js';
 
 const DATA = {
   items: [{ id: 'd1', title: '良いことをした', points: 1 }],
@@ -9,8 +9,6 @@ const DATA = {
 };
 const settings = { relayUrl: 'https://script.google.com/x/exec?token=t' };
 const reply = (body, ok = true) => { const urls = []; const options = []; const fn = async (u, o) => { urls.push(u); options.push(o); return { ok, json: async () => body }; }; fn.urls = urls; fn.options = options; return fn; };
-
-test('公開コードに入れる2人の名前は、個人を指さない仮の名前', () => assert.deepEqual(PEOPLE, ['Aさん', 'Bさん']));
 
 test('正しい応答は data と canEdit になる', () => {
   assert.deepEqual(parsePoints({ ok: true, canEdit: true, data: DATA }), { canEdit: true, data: DATA });
