@@ -441,7 +441,7 @@ def run_packing(browser):
     check("持ち物: 個数は再読み込みしても残る", page.locator("#pack-events > section").nth(1).locator("input[data-field=count]").nth(0).input_value() == "5")
     sections.nth(1).locator(".pack-toggle").click()
     check("持ち物: もう一度タップすると閉じ、持ち物の件数とチェック数の要約が出る",
-          page.locator(".pack-table").count() == 4 and "1件" in sections.nth(1).inner_text() and "KND 0/1" in sections.nth(1).inner_text(),
+          page.locator(".pack-table").count() == 4 and "1件" in sections.nth(1).inner_text() and "Bさん 0/1" in sections.nth(1).inner_text(),
           sections.nth(1).inner_text())
     check("持ち物まわり: ページのエラーなし", not errors, "; ".join(errors))
     page.context.close()
@@ -770,13 +770,13 @@ def run_points(browser):
     use = page.locator("[data-action=use]").first
     use.click()
     page.wait_for_timeout(200)
-    check("得点(スマホ): 使う前に確認し、やめると送らない", asked == ["3710の3点を使って0点にしますか？"] and len(state["posts"]) == 1, str(asked))
+    check("得点(スマホ): 使う前に確認し、やめると送らない", asked == ["Aさんの3点を使って0点にしますか？"] and len(state["posts"]) == 1, str(asked))
     answer["ok"] = True
     use.click()
     page.wait_for_timeout(300)
     page.clock.run_for(1000)
     check("得点(スマホ): 使うとその人だけ0点になる", state["posts"][-1] == {"op": "use", "who": 0, "score": 3}
-          and "3710　0点" in page.locator(".pt-person h2").first.inner_text() and "KND　\u22121点" in page.locator(".pt-person h2").nth(1).inner_text())
+          and "Aさん　0点" in page.locator(".pt-person h2").first.inner_text() and "Bさん　\u22121点" in page.locator(".pt-person h2").nth(1).inner_text())
     check("得点(スマホ): 0点では使うボタンを押せない", use.is_disabled())
     page.fill("#pt-add [name=title]", "手伝い")
     page.fill("#pt-add [name=points]", "２")

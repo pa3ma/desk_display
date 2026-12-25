@@ -187,7 +187,7 @@ export function renderWeek(root, { nowMs, calendar, reminders, settings }) {
 }
 
 // ---------- 持ち物 ----------
-// 予定ごとの表: もちもの（選択肢から選ぶ）、3710・KND（チェック）
+// 予定ごとの表: もちもの（選択肢から選ぶ）、2人それぞれのチェック
 function packingModel(packing, nowMs, calendar, settings) {
   const message = calendarMessage(settings, calendar);
   if (message !== '') return { message, events: [], options: packing.options };
@@ -253,8 +253,8 @@ function packingRow(root, event, row, index, options, adding) {
   count.setAttribute('aria-label', '個数');
   countCell.append(count);
 
-  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'c1', '3710', row.c1));
-  tr.append(packingCheck(root, event.id, index, 'c2', 'KND', row.c2));
+  tr.append(itemCell, countCell, packingCheck(root, event.id, index, 'c1', PEOPLE[0], row.c1));
+  tr.append(packingCheck(root, event.id, index, 'c2', PEOPLE[1], row.c2));
   return tr;
 }
 
@@ -318,7 +318,7 @@ function packingPackageBar(root, event, packages, notice) {
   return bar;
 }
 
-// 見出しは開閉ボタン。閉じているときは要約（件数と、3710・KND のチェック済み数）だけを出す
+// 見出しは開閉ボタン。閉じているときは要約（件数と、2人それぞれのチェック済み数）だけを出す
 function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   const section = make(root, 'section', 'pack-event');
   const head = make(root, 'h2', 'pack-head');
@@ -328,7 +328,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   toggle.dataset.event = event.id;
   toggle.setAttribute('aria-expanded', String(isOpen));
   const sum = summarizeRows(event.rows);
-  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　3710 ${sum.c1}/${sum.total}　KND ${sum.c2}/${sum.total}`;
+  const summary = sum.total === 0 ? '未設定' : `${sum.total}件　${PEOPLE[0]} ${sum.c1}/${sum.total}　${PEOPLE[1]} ${sum.c2}/${sum.total}`;
   const line = make(root, 'span', 'pack-line');
   line.append(make(root, 'span', 'e-time', event.time), make(root, 'span', 'e-title', event.title));
   toggle.append(line, make(root, 'span', 'pack-sum', summary), make(root, 'span', 'pack-caret', isOpen ? '▾' : '▸'));
@@ -341,7 +341,7 @@ function packingEvent(root, event, options, adding, packages, notice, isOpen) {
   const table = make(root, 'table', 'pack-table');
   const thead = make(root, 'thead');
   const headRow = make(root, 'tr');
-  for (const label of ['もちもの', '個数', '3710', 'KND']) headRow.append(make(root, 'th', '', label));
+  for (const label of ['もちもの', '個数', ...PEOPLE]) headRow.append(make(root, 'th', '', label));
   thead.append(headRow);
   const tbody = make(root, 'tbody');
   if (event.rows.length === 0) {
