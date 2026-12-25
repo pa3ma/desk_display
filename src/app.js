@@ -198,6 +198,11 @@ const notifier = createNotifier({
   audioContextFactory: () => new (window.AudioContext || window.webkitAudioContext)(),
   flash,
   onStateChange: () => updateSoundHint(),
+  loadVoice: async (kind) => {
+    const response = await fetch(`assets/voice/${kind}.mp3`);
+    if (!response.ok) throw new Error(`voice ${response.status}`);
+    return response.arrayBuffer();
+  },
 });
 
 const toast = document.getElementById('toast');
@@ -591,7 +596,10 @@ function frame() {
 
   guarded(() => {
     for (const change of timer.tick()) {
-      if (!change.stale) notifier.notify(change.from === 'work' ? 'work_end' : 'break_end');
+      if (change.type === 'break_soon') {
+        notifier.notify('break_soon');
+        showToast('あと3分で休憩です。区切りのいいところまで進めましょう');
+      } else if (!change.stale) notifier.notify(change.from === 'work' ? 'work_end' : 'break_end');
     }
   });
 
@@ -616,6 +624,7 @@ function frame() {
   const snap = timer.snapshot();
   guarded(() => {
     document.body.dataset.phase = snap.status === 'idle' ? 'idle' : snap.phase;
+    document.body.classList.toggle('break-soon', snap.warning);
     const night = settings.nightEnabled && isNight(nowMs, settings.nightStart, settings.nightEnd);
     document.body.classList.toggle('night', night);
     dimmer.setAfter(night ? NIGHT_DIM_MS : settings.dimAfterMin * 60000);

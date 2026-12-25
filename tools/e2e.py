@@ -138,6 +138,36 @@ def lit(page, bar):
     return page.evaluate(f"[...document.querySelectorAll('{bar} i')].filter((i) => Number(i.style.opacity) > 0).length")
 
 
+# ------------------------------------------------------------------ 休憩の3分前の予告
+def run_break_warning(browser):
+    page, state, errors = new_page(browser, settings={"workMin": 25})
+    # 再生された音声の長さを記録する
+    page.add_init_script("""window.__voice = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...a) {
+        window.__voice.push(Math.round(this.buffer.duration * 10) / 10); return start.apply(this, a); };""")
+    loaded = []
+    page.on("response", lambda r: loaded.append(r.status) if "/assets/voice/" in r.url else None)
+    open_app(page, "#timer")
+    page.click("#t-toggle")
+    page.wait_for_timeout(1000)
+    check("音声: 3ファイルを読み込める", loaded == [200, 200, 200], str(loaded))
+    page.clock.run_for(21 * 60000)
+    check("予告: 残り4分ではまだ出ない", not body_has(page, "break-soon") and page.is_hidden("#toast"))
+    page.clock.run_for(61000)
+    check("予告: 残り3分で地色が変わる", body_has(page, "break-soon"))
+    check("予告: 一言を表示", "あと3分で休憩" in page.inner_text("#toast"))
+    played = page.evaluate("window.__voice")
+    check("音声: 予告で1回再生", len(played) == 1, str(played))
+    page.clock.run_for(3 * 60000)
+    played = page.evaluate("window.__voice")
+    check("音声: 作業の終了で3回再生", len(played) == 4 and len(set(played[1:])) == 1, str(played))
+    check("予告: 休憩に入ると地色が戻る", not body_has(page, "break-soon")
+          and page.evaluate("document.body.dataset.phase") == "short_break")
+    check("予告まわり: ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+
 # ------------------------------------------------------------------ 初回起動から設定、タイマーまで
 def run_first_use(browser):
     page, state, errors = new_page(browser)
@@ -672,7 +702,7 @@ def main() -> int:
         time.sleep(1)
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome")
-            for scenario in (run_first_use, run_tabs_and_week, run_notifications, run_reminders,
+            for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
                              run_packing_packages):
                 scenario(browser)
