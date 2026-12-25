@@ -4,6 +4,7 @@ import { loadSettings, saveSettings, toDurations } from './core/settings.js';
 import { loadNotified, saveNotified } from './core/schedule.js';
 import { dueDepartures } from './core/departure.js';
 import { loadMessageData, sendMessageOp, shouldShowMessage } from './services/message.js';
+import { requestSpeech } from './services/speech.js';
 import { validateReminder, loadReminders, saveReminders, dueReminders, reminderKey, MAX_REMINDERS } from './core/reminders.js';
 import { jstDayStart } from './core/week.js';
 import {
@@ -20,6 +21,7 @@ import { sendPlug, sendHeartbeat } from './services/plug.js';
 import { loadPointsData, sendPointsOp, isPointsData, PEOPLE } from './services/points.js';
 import { nextRefreshDelay, withTimeout } from './services/refresh.js';
 import { createNotifier } from './ui/notify.js';
+import { createReader } from './ui/reader.js';
 import { createDimmer } from './ui/dim.js';
 import {
   renderHome, renderWeek, renderWeather, renderTimer, renderTabs, renderSettings, readSettingsForm,
@@ -334,8 +336,15 @@ async function sendMessage(text) {
 }
 
 // ---- 通知 ----
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const reader = createReader({
+  audio: new Audio(),
+  makeSpeech: (text) => requestSpeech(text, { fetchFn: timedFetch, wait }),
+  wait,
+});
 let flashTimeout = 0;
 function flash(kind) {
+  reader.stop(); // 次の通知音と重ねない
   dimmer.touch(); // 暗くなっていたら明るさを戻してから知らせる
   document.body.dataset.flash = kind;
   clearTimeout(flashTimeout);
@@ -376,12 +385,12 @@ let lastInteraction = now();
 for (const type of ['pointerdown', 'keydown', 'input']) {
   document.addEventListener(type, () => { dimmer.touch(); lastInteraction = now(); }, true);
 }
-// 画面に触れたら、鳴っている通知音を止める（気付いた合図）
-document.addEventListener('pointerdown', () => notifier.silence(), true);
+// 画面に触れたら、鳴っている通知音と読み上げを止める（気付いた合図）
+document.addEventListener('pointerdown', () => { notifier.silence(); reader.stop(); }, true);
 // 音の許可は「指を離した」操作でないと通らないブラウザがあるため click で行う。
 // 実際に音が出せる状態になるまで、タッチのたびに試す。
 document.addEventListener('click', () => {
-  if (!notifier.isUnlocked()) { notifier.unlock(); updateSoundHint(); }
+  if (!notifier.isUnlocked()) { notifier.unlock(); reader.unlock(); updateSoundHint(); }
   requestWakeLock();
 }, true);
 
@@ -825,11 +834,13 @@ function frame() {
 
   guarded(() => {
     if (!messageVisible()) return;
-    const { id, atMs } = messageView.message;
+    const { id, text, atMs } = messageView.message;
     const key = `msg:${id}@${atMs}`;
     if (notified.has(key)) return;
     remember([key], nowMs);
     notifier.notify('message');
+    // 音を出せない間は、文章を外部の音声サービスに送らない
+    if (notifier.isUnlocked()) reader.read(text);
   });
 
   guarded(() => {
