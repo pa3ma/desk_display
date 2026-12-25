@@ -58,7 +58,7 @@ test('トークンが違う・未設定・短い場合は unauthorized で、何
 });
 
 test('action なしは、今日0時（日本時間）から31日間の予定を返す', () => {
-  const mk = (id, title, s, e, allDay) => ({ getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => allDay });
+  const mk = (id, title, s, e, allDay) => ({ isRecurringEvent: () => false, getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => allDay });
   events = [mk('e1', '会議', NOW + 3600e3, NOW + 7200e3, false)];
   const out = call({ token: TOKEN });
   const start = Date.parse('2026-11-12T00:00:00+09:00');
@@ -182,7 +182,7 @@ test('listSwitchBotDevices: トークンとシークレットが未設定なら�
 });
 
 test('CALENDAR_IDS があれば、既定に加えてそのカレンダーの予定も開始順に混ぜて返す。見つからないIDは飛ばす', () => {
-  const mk = (id, title, s, e) => ({ getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => false });
+  const mk = (id, title, s, e) => ({ isRecurringEvent: () => false, getId: () => id, getTitle: () => title, getStartTime: () => new Date(s), getEndTime: () => new Date(e), isAllDayEvent: () => false });
   events = [mk('d1', '既定の予定', NOW + 7200e3, NOW + 9000e3)];
   extraCalendars.set('team@group.calendar.google.com', [mk('t1', '練習試合', NOW + 3600e3, NOW + 5400e3), mk('d1', '既定の予定', NOW + 7200e3, NOW + 9000e3)]);
   props.set('CALENDAR_IDS', ' team@group.calendar.google.com , missing@example.com ,, ');
@@ -355,4 +355,14 @@ test('伝言: タブレット用のトークンは送れない。長すぎる・
   postMessage(PHONE, { op: 'send', text: 'a' });
   assert.deepEqual(postMessage(TOKEN, { op: 'read', id: 'old' }), { error: 'not_found' });
   assert.deepEqual(postMessage('wrong', { op: 'read', id: 'old' }), { error: 'unauthorized' });
+});
+
+test('繰り返し予定は、同じIDでも各回を返す。単発のIDは変えない', () => {
+  props.set('CALENDAR_IDS', 'sub');
+  const mk = (id, day, recurring) => ({ getId: () => id, getTitle: () => '練習', isAllDayEvent: () => false, isRecurringEvent: () => recurring,
+    getStartTime: () => new Date(NOW + day * 86400e3), getEndTime: () => new Date(NOW + day * 86400e3 + 3600e3) });
+  events = [mk('r', 1, true), mk('r', 8, true), mk('s', 2, false)];
+  extraCalendars.set('sub', [mk('r', 1, true), mk('s', 2, false)]); // 別のカレンダーにある同じ予定は1件にまとめる
+  const ids = call({ token: TOKEN }).map((e) => e.id);
+  assert.deepEqual(ids, [`r_${NOW + 86400e3}`, 's', `r_${NOW + 8 * 86400e3}`]);
 });

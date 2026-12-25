@@ -321,7 +321,8 @@ function listEvents_() {
   var out = [];
   calendars_().forEach(function (calendar) {
     calendar.getEvents(range.start, range.end).forEach(function (ev) {
-      var id = ev.getId();
+      // 繰り返し予定は全部の回が同じ ID になるので、開始時刻を付けて区別する
+      var id = ev.isRecurringEvent() ? ev.getId() + '_' + ev.getStartTime().getTime() : ev.getId();
       if (seen[id]) return;
       seen[id] = true;
       out.push({
