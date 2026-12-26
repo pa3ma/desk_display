@@ -661,7 +661,9 @@ def run_power_trust(browser):
     check("値がうそ: 設定画面に自動制御を止めた旨を表示", "止めました" in page.inner_text("#power-status"), page.inner_text("#power-status"))
     page.click("#settings-form button[type=submit]")
     page.wait_for_timeout(200)
-    page.clock.run_for(61000)
+    page.clock.run_for(1000)
+    page.wait_for_timeout(200)  # 1回目の指示の返事を待つ
+    page.clock.run_for(60000)
     page.wait_for_timeout(200)
     check("値がうそ: 設定を保存し直すと再開する", state["plug"][-1] == "off" and len(state["plug"]) == 5, str(state["plug"]))
     check("値がうそ: ページのエラーなし", not errors, "; ".join(errors))
