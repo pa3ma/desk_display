@@ -55,6 +55,13 @@ def check(name, cond, detail=""):
         failures.append(name)
 
 
+def advance_minutes(page, minutes):
+    """通信の時間切れ（20秒）より短く刻んで時計を進め、そのつど中継の返事を待つ"""
+    for _ in range(minutes * 4):
+        page.clock.run_for(15000)
+        page.wait_for_timeout(40)
+
+
 def body_has(page, cls):
     return page.evaluate(f"document.body.classList.contains('{cls}')")
 
@@ -582,13 +589,10 @@ def run_power(browser):
     page.clock.run_for(2000)
     page.wait_for_timeout(200)
     check("電源: 上限以上で「切」を送る", state["plug"] == ["on", "off"], str(state["plug"]))
-    page.clock.run_for(6 * 60000)
-    page.wait_for_timeout(200)
+    advance_minutes(page, 6)
     check("電源: 切ったのに充電が続いていれば5分後に送り直す", state["plug"] == ["on", "off", "off"], str(state["plug"]))
     page.evaluate("window.__battery(0.85, false)")  # プラグが切れて充電が止まった
-    for _ in range(11):
-        page.clock.run_for(60000)
-        page.wait_for_timeout(30)
+    advance_minutes(page, 11)
     check("電源: 充電が止まれば送り直しをやめる", state["plug"] == ["on", "off", "off"], str(state["plug"]))
     check("電源: 指示がない間は10分ごとに生存連絡を送る", state["heartbeat"] >= 1, str(state["heartbeat"]))
     go(page, "settings")
@@ -740,14 +744,16 @@ def run_recovery_and_touch(browser):
 
 
 # ------------------------------------------------------------------ 得点
-def points_page(browser, *, can_edit, items=None, outdated=False, size=None, storage=None):
+def points_page(browser, *, can_edit, items=None, outdated=False, size=None, storage=None, goals=None, scores=None):
     page, state, errors = new_page(browser, settings={}, storage=storage)
     if size:
         page.set_viewport_size({"width": size[0], "height": size[1]})
     data = {"items": items or [{"id": "d1", "title": "良いことをした", "points": 1}, {"id": "d3", "title": "悪いことをした", "points": -1}],
-            "scores": [3, -2],
+            "scores": scores or [3, -2],
             "history": [{"id": f"h{i}", "who": i % 2, "title": "言われても行動できなかった", "points": -1,
                          "atMs": 1794441600000 - i * 3600000} for i in range(5)]}
+    if goals is not None:
+        data["goals"] = goals
     state.update(posts=[], post="ok", data=data)
 
     def on_points(route):
@@ -767,6 +773,10 @@ def points_page(browser, *, can_edit, items=None, outdated=False, size=None, sto
                 data["scores"][op["who"]] += item["points"]
             if op["op"] == "use":
                 data["scores"][op["who"]] = 0
+            if op["op"] == "goals_set":
+                data["goals"] = op["goals"]
+            if op["op"] == "goal_claim":
+                data["scores"][op["who"]] -= op["points"]
             if op["op"] == "item_add":
                 data["items"].append({"id": "i9", "title": op["title"], "points": op["points"]})
             body = {"ok": True, "canEdit": can_edit, "data": data}
@@ -848,6 +858,128 @@ def run_points(browser):
         page, state, errors = points_page(browser, can_edit=False, items=many, size=size)
         fits = page.evaluate("(() => { const s = document.getElementById('screen-home'); return s.scrollHeight <= s.clientHeight + 1; })()")
         check(f"得点: 項目12件でも {size[0]}x{size[1]} のホームに収まる", fits)
+        page.context.close()
+
+
+GOALS = [{"title": t, "points": p} for t, p in (("シール", 5), ("文房具", 10), ("映画", 20), ("プール", 35), ("遊園地", 50))]
+
+
+def run_goals(browser):
+    page, state, errors = points_page(browser, can_edit=False, goals=GOALS, scores=[8, -2])
+    overlay = page.locator("#goal-overlay")
+
+    def poll():
+        page.clock.run_for(61000)
+        page.wait_for_timeout(300)
+        page.clock.run_for(1000)
+
+    check("目標(タブレット): 次の段階までの残りが2人に出る",
+          page.locator("#p-scores .goal-text").all_inner_texts() == ["あと2点で文房具", "あと7点でシール"], str(page.locator("#p-scores .goal-text").all_inner_texts()))
+    check("目標(タブレット): バーは最後の段階までの割合で、途中の4段階に区切りがある",
+          page.locator("#p-scores .goal-bar i").first.get_attribute("style") == "width: 16%;" and page.locator("#p-scores .goal-bar").first.locator("b").count() == 4)
+    check("目標(タブレット): 最初から届いている段階ではお祝いを出さない", overlay.is_hidden())
+    state["data"]["scores"] = [11, -2]
+    poll()
+    check("目標(タブレット): 次の段階に届くとお祝いが出る", overlay.is_visible() and page.inner_text("#goal-title") == "Aさん、目標達成！"
+          and page.inner_text("#goal-reward") == "10点　文房具", page.inner_text("#goal-overlay"))
+    page.click("#goal-close")
+    check("目標(タブレット): 押すと閉じ、次の段階までの残りになる", overlay.is_hidden() and "あと9点で映画" in page.inner_text("#p-scores"))
+    state["data"]["scores"] = [17, -2]
+    poll()
+    check("目標(タブレット): 同じ段階では1回だけ", overlay.is_hidden())
+    page.reload()
+    page.clock.run_for(3000)
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("目標(タブレット): 再読み込みしても出直さない", overlay.is_hidden() and "あと3点で映画" in page.inner_text("#p-scores"))
+    state["data"]["scores"] = [7, -2]
+    poll()
+    check("目標(タブレット): 交換後は下がった得点からの残りに戻る", "あと3点で文房具" in page.inner_text("#p-scores") and overlay.is_hidden())
+    state["data"]["scores"] = [51, 5]
+    poll()
+    check("目標(タブレット): 2人同時なら1つの画面にまとめる", page.inner_text("#goal-title") == "Aさん、Bさん、目標達成！"
+          and page.locator("#goal-reward li").all_inner_texts() == ["Aさん　50点　遊園地", "Bさん　5点　シール"], page.inner_text("#goal-overlay"))
+    poll()
+    check("目標(タブレット): 触れなくても1分で閉じる", overlay.is_hidden())
+    check("目標(タブレット): 最後の段階に届いたら、その旨を出す", "全部の段階に届きました" in page.locator("#p-scores li").first.inner_text())
+    check("目標(タブレット): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=True, size=(390, 844), goals=GOALS, scores=[2, 14])
+    go(page, "points")
+    people = page.locator(".pt-person")
+    check("目標(スマホ): 届いた段階だけに交換ボタンが出る", people.nth(0).locator(".pt-claim").count() == 0
+          and people.nth(1).locator(".pt-claim").all_inner_texts() == ["5点で交換　シール", "10点で交換　文房具"], str(people.nth(1).locator(".pt-claim").all_inner_texts()))
+    asked = []
+    answer = {"ok": False}
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept() if answer["ok"] else d.dismiss()))
+    people.nth(1).locator(".pt-claim").nth(0).click()
+    page.wait_for_timeout(200)
+    check("目標(スマホ): 交換の前に確認し、やめると送らない", asked == ["Bさんの5点を「シール」と交換しますか？（残り9点）"] and state["posts"] == [], str(asked))
+    answer["ok"] = True
+    people.nth(1).locator(".pt-claim").nth(0).click()
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("目標(スマホ): 選んだ段階の点数だけ引き、余りが残る", state["posts"] == [{"op": "goal_claim", "who": 1, "score": 14, "title": "シール", "points": 5}]
+          and "Bさん　9点" in people.nth(1).locator("h2").inner_text(), str(state["posts"]))
+    check("目標(スマホ): お祝いの画面は出さない", page.locator("#goal-overlay").is_hidden())
+    rows = page.locator("#pt-goals .pt-item")
+    check("目標(スマホ): 設定欄に5段階の今の値が入る", [rows.nth(i).locator("[name=points]").input_value() for i in range(rows.count())] == ["5", "10", "20", "35", "50"])
+    rows.nth(1).locator("[name=title]").fill("旅行")
+    rows.nth(1).locator("[name=points]").fill("１１")
+    page.clock.run_for(61000)
+    page.wait_for_timeout(300)
+    check("目標(スマホ): 自動更新で書きかけが消えない", rows.nth(1).locator("[name=title]").input_value() == "旅行")
+    page.click("#pt-goals-form button")
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    changed = [GOALS[0], {"title": "旅行", "points": 11}, *GOALS[2:]]
+    check("目標(スマホ): 点数とごほうびを変えて保存でき、表示も変わる", state["posts"][-1] == {"op": "goals_set", "goals": changed}
+          and "あと2点で旅行" in people.nth(1).inner_text() and "保存しました" in page.inner_text("#pt-status"), str(state["posts"][-1]))
+    check("目標(スマホ): 横にはみ出さない", page.evaluate("(() => { const s = document.getElementById('screen-points'); return s.scrollWidth <= s.clientWidth; })()"))
+    check("目標(スマホ): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=False, goals=[], scores=[12, 3])
+    check("目標(タブレット): 未設定なら、得点だけを今までどおり出す", page.locator(".score-value").all_inner_texts() == ["12", "3"]
+          and page.locator("#p-scores .goal").count() == 0 and page.inner_text("#p-message") == "")
+    state["data"]["goals"] = GOALS
+    page.clock.run_for(61000)
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("目標(タブレット): 設定した直後は残りを出し、届いている段階のお祝いは出さない",
+          "あと8点で映画" in page.inner_text("#p-scores") and page.locator("#goal-overlay").is_hidden(), page.inner_text("#p-scores"))
+    check("目標(未設定): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=True, size=(390, 844), goals=[], scores=[6, 0])
+    go(page, "points")
+    rows = page.locator("#pt-goals .pt-item")
+    check("目標(スマホ): 未設定なら空の5段を出し、交換ボタンは出さない", rows.count() == 5 and rows.first.locator("[name=title]").input_value() == ""
+          and "まだ設定していません" in page.inner_text("#pt-goal-help") and page.locator(".pt-claim").count() == 0)
+    for i in range(2):
+        rows.nth(i).locator("[name=points]").fill(str(GOALS[i]["points"]))
+        rows.nth(i).locator("[name=title]").fill(GOALS[i]["title"])
+    page.click("#pt-goals-form button")
+    page.wait_for_timeout(300)
+    page.clock.run_for(1000)
+    check("目標(スマホ): 空の段を除いて保存し、すぐ使える", state["posts"] == [{"op": "goals_set", "goals": GOALS[:2]}]
+          and page.locator(".pt-claim").all_inner_texts() == ["5点で交換　シール"], str(state["posts"]))
+    check("目標(未設定・スマホ): ページのエラーなし", not errors, str(errors))
+    page.context.close()
+
+    page, state, errors = points_page(browser, can_edit=True, size=(390, 844))
+    go(page, "points")
+    check("目標(スマホ): 中継が古いときは更新を案内し、得点は使える", "更新が必要" in page.inner_text("#pt-goal-help")
+          and page.locator("#pt-goals-form").is_hidden() and page.locator(".pt-give").first.is_enabled())
+    page.context.close()
+
+    many = [{"id": f"d{i}", "title": "言われても行動できなかった", "points": -99} for i in range(12)]
+    long_goals = [{"title": "とても長い名前のごほうびを二十文字まで", "points": 995 + i} for i in range(5)]
+    for size in ((800, 1280), (600, 960)):
+        page, state, errors = points_page(browser, can_edit=False, items=many, size=size, goals=long_goals, scores=[-99, 100])
+        fits = page.evaluate("(() => { const s = document.getElementById('screen-home'); return s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth; })()")
+        check(f"目標: 項目12件と長い目標でも {size[0]}x{size[1]} のホームに収まる", fits)
         page.context.close()
 
 
@@ -1036,7 +1168,7 @@ def main() -> int:
             browser = p.chromium.launch(channel="chrome")
             for scenario in (run_break_warning, run_first_use, run_tabs_and_week, run_notifications, run_reminders,
                              run_rain_and_night, run_power, run_power_trust, run_recovery_and_touch, run_packing,
-                             run_packing_packages, run_points, run_person_names,
+                             run_packing_packages, run_points, run_goals, run_person_names,
                              run_message, run_message_voice, run_tomorrow):
                 scenario(browser)
             browser.close()

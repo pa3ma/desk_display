@@ -5,6 +5,7 @@ import {
   formatWeekHead, formatRain, formatStamp,
 } from './format.js';
 import { weatherLabel, nextHours, rainNotice } from '../services/weather.js';
+import { goalProgress } from '../core/goal.js';
 import { barSegments, isBarLow } from '../core/bar.js';
 import { weekDays, eventsByDay, jstDayStart, WINDOW_DAYS, monthLabelOf } from '../core/week.js';
 import { remindersOn } from '../core/reminders.js';
@@ -18,6 +19,7 @@ const signed = (n) => (n > 0 ? `+${n}` : String(n).replace('-', '−'));
 export const ADD_CHOICE = '\u0001';
 
 const BAR_COUNT = 20;
+const GOAL_ROWS = 5;
 const PACKING_MAX_EVENTS = 100;
 const WEEKDAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -602,6 +604,26 @@ export function resetReminderForm(root) {
 }
 
 // ---------- 得点（ホーム: 見るだけ） ----------
+// 「あと3点で〇〇」と、段階の区切りを入れたバー。目標がなければ null
+function goalLine(root, score, goals) {
+  const progress = goalProgress(score, goals);
+  if (!progress) return null;
+  const box = make(root, 'div', 'goal');
+  const bar = make(root, 'span', 'goal-bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const fill = make(root, 'i');
+  fill.style.width = `${progress.ratio * 100}%`;
+  bar.append(fill);
+  const max = goals[goals.length - 1].points;
+  for (const goal of goals.slice(0, -1)) {
+    const mark = make(root, 'b');
+    mark.style.left = `${(goal.points / max) * 100}%`;
+    bar.append(mark);
+  }
+  box.append(make(root, 'span', 'goal-text', progress.next ? `あと${progress.left}点で${progress.next.title}` : `🎉 全部の段階に届きました`), bar);
+  return box;
+}
+
 export function renderHomePoints(root, { points, settings, outdated }) {
   const box = byId(root, 'home-points');
   setHidden(box, !settings.relayUrl);
@@ -612,9 +634,11 @@ export function renderHomePoints(root, { points, settings, outdated }) {
   const names = personNames(settings);
   setText(byId(root, 'p-message'), outdated ? '得点を使うには中継の更新が必要です' : data ? (points.error ? '得点を更新できません' : '') : points.error ? '得点を取得できません' : '得点を取得しています');
 
-  setChildren(byId(root, 'p-scores'), JSON.stringify([data?.scores ?? null, names]), () => (data ? names.map((name, i) => {
+  setChildren(byId(root, 'p-scores'), JSON.stringify([data?.scores ?? null, data?.goals ?? null, names]), () => (data ? names.map((name, i) => {
     const li = make(root, 'li');
     li.append(make(root, 'span', 'score-name', name), make(root, 'span', 'score-value', String(data.scores[i]).replace('-', '−')));
+    const goal = goalLine(root, data.scores[i], data.goals);
+    if (goal) li.append(goal);
     return li;
   }) : []));
   setChildren(byId(root, 'p-items'), JSON.stringify(data?.items ?? null), () => (data?.items ?? []).map((item) => {
@@ -662,7 +686,7 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
   body.dataset.busy = String(busy);
   if (message !== '') return;
 
-  setChildren(byId(root, 'pt-award'), JSON.stringify([data.items, data.scores, names]), () => names.map((name, who) => {
+  setChildren(byId(root, 'pt-award'), JSON.stringify([data.items, data.scores, data.goals ?? null, names]), () => names.map((name, who) => {
     const section = make(root, 'section', 'pt-person');
     const score = data.scores[who];
     const head = make(root, 'div', 'pt-head');
@@ -670,6 +694,16 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
     use.disabled = score === 0;
     head.append(make(root, 'h2', '', `${name}　${String(score).replace('-', '−')}点`), use);
     section.append(head);
+    const line = goalLine(root, score, data.goals);
+    if (line) {
+      section.append(line);
+      const reached = goalProgress(score, data.goals).reached;
+      const claims = make(root, 'div', 'pt-claims');
+      for (const goal of reached) {
+        claims.append(actionButton(root, `${goal.points}点で交換　${goal.title}`, 'pt-claim', { action: 'goal_claim', who: String(who), score: String(score), title: goal.title, points: String(goal.points) }, `${name}の${goal.points}点を${goal.title}と交換する`));
+      }
+      if (reached.length > 0) section.append(claims);
+    }
     const grid = make(root, 'div', 'pt-buttons');
     for (const item of data.items) {
       const button = actionButton(root, `${item.title}　${signed(item.points)}`, 'pt-give', { action: 'award', who: String(who), id: item.id }, `${name}に${item.title}${signed(item.points)}点`);
@@ -690,6 +724,25 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
       return li;
     });
   });
+  // 目標が変わったときだけ作り直す（書きかけの入力を消さない）
+  setText(byId(root, 'pt-goal-help'), data.goals ? `${data.goals.length === 0 ? 'まだ設定していません。' : ''}2人共通で、5段階まで決められます。点数は1〜999で、段階ごとに違う数にします。使わない段は空けておきます。` : 'ごほうび目標を使うには、中継（Code.gs）の更新が必要です。');
+  setHidden(byId(root, 'pt-goals-form'), !data.goals);
+  setChildren(byId(root, 'pt-goals'), JSON.stringify(data.goals ?? null), () => Array.from({ length: GOAL_ROWS }, (_, i) => {
+    const goal = data.goals?.[i];
+    const li = make(root, 'li', 'pt-item');
+    const value = make(root, 'input');
+    value.name = 'points';
+    value.value = goal ? String(goal.points) : '';
+    value.setAttribute('aria-label', `${i + 1}段階目の点数`);
+    const title = make(root, 'input');
+    title.name = 'title';
+    title.maxLength = 20;
+    title.value = goal?.title ?? '';
+    title.placeholder = 'ごほうび';
+    title.setAttribute('aria-label', `${i + 1}段階目のごほうび`);
+    li.append(value, make(root, 'span', '', '点'), title);
+    return li;
+  }));
   // 項目が変わったときだけ作り直す（書きかけの入力を消さない）
   setChildren(byId(root, 'pt-items'), JSON.stringify(data.items), () => data.items.map((item) => {
     const li = make(root, 'li', 'pt-item');
@@ -707,6 +760,16 @@ export function renderPoints(root, { points, settings, outdated, busy, status })
       actionButton(root, '削除', 'pt-small', { action: 'item_delete', id: item.id }, `${item.title}を削除`));
     return li;
   }));
+}
+
+// 目標に届いたお祝い（全画面）。winners は { who, title, points } の一覧
+export function renderGoalOverlay(root, { winners, settings }) {
+  setHidden(byId(root, 'goal-overlay'), winners.length === 0);
+  if (winners.length === 0) return;
+  const names = personNames(settings);
+  setText(byId(root, 'goal-title'), `${winners.map((w) => names[w.who]).join('、')}、目標達成！`);
+  setChildren(byId(root, 'goal-reward'), JSON.stringify([winners, names]), () => winners.map((w) => make(root, 'li', '',
+    `${winners.length > 1 ? `${names[w.who]}　` : ''}${w.points}点　${w.title}`)));
 }
 
 const VOICE_STATES = {

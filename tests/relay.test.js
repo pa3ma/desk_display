@@ -334,6 +334,65 @@ test('得点: 確認した得点と違うとき・0点・権限がないとき�
   assert.deepEqual(getPoints(TOKEN).data.scores, [3, 0]);
 });
 
+const GOALS = [['シール', 5], ['文房具', 10], ['映画', 20], ['プール', 35], ['遊園地', 50]].map(([title, points]) => ({ title, points }));
+const withGoal = (i, change) => GOALS.map((g, at) => (at === i ? { ...g, ...change } : g));
+const setGoals = (goals) => phone({ op: 'goals_set', goals });
+
+test('目標: 最初は未設定で、スマホから5段階まで決められる。点数の順に並ぶ', () => {
+  assert.deepEqual(getPoints(TOKEN).data.goals, []);
+  assert.deepEqual(setGoals(GOALS).data.goals, GOALS);
+  const out = setGoals(withGoal(0, { title: ' 旅行 ', points: 60 }));
+  assert.deepEqual(out.data.goals, [...GOALS.slice(1), { title: '旅行', points: 60 }]);
+  assert.deepEqual(getPoints(TOKEN).data.goals, out.data.goals);
+  assert.deepEqual(setGoals(GOALS.slice(3)).data.goals, GOALS.slice(3));
+  assert.deepEqual(setGoals([]).data.goals, []);
+});
+
+test('目標: 不正な入力と、タブレット用トークンでの操作は拒む', () => {
+  setGoals(GOALS);
+  for (const goals of [undefined, 'x', [...GOALS, { title: 'x', points: 60 }], withGoal(1, { title: ' ' }), withGoal(1, { title: 'x'.repeat(21) }),
+    withGoal(1, { points: 0 }), withGoal(1, { points: 1000 }), withGoal(1, { points: 1.5 }), withGoal(1, { points: null }), withGoal(1, { points: 5 }), [null]]) {
+    assert.deepEqual(setGoals(goals), { error: 'bad_request' }, JSON.stringify(goals));
+  }
+  assert.deepEqual(postPoints(TOKEN, { op: 'goals_set', goals: [] }), { error: 'forbidden' });
+  assert.deepEqual(postPoints(TOKEN, { op: 'goal_claim', who: 0, score: 5, ...GOALS[0] }), { error: 'forbidden' });
+  assert.deepEqual(getPoints(TOKEN).data.goals, GOALS);
+});
+
+test('目標: 届いた段階ならどれでも交換でき、その点数だけ引いて余りを残す。取り消すと戻る', () => {
+  setGoals(GOALS);
+  for (let i = 0; i < 6; i++) phone({ op: 'award', who: 0, itemId: 'd7' }); // 18点
+  let out = phone({ op: 'goal_claim', who: 0, score: 18, ...GOALS[0] });
+  assert.deepEqual(out.data.scores, [13, 0]);
+  out = phone({ op: 'goal_claim', who: 0, score: 13, ...GOALS[1] });
+  assert.deepEqual(out.data.scores, [3, 0]);
+  assert.deepEqual(out.data.goals, GOALS);
+  assert.equal(out.data.history[0].title, '文房具と交換');
+  assert.equal(out.data.history[0].points, -10);
+  out = phone({ op: 'undo', entryId: out.data.history[0].id });
+  assert.deepEqual(out.data.scores, [13, 0]);
+});
+
+test('目標: 届いていない・確認した内容と違う・二重の交換は引かない', () => {
+  setGoals(GOALS);
+  for (let i = 0; i < 2; i++) phone({ op: 'award', who: 0, itemId: 'd7' }); // 6点
+  assert.deepEqual(phone({ op: 'goal_claim', who: 0, score: 6, ...GOALS[1] }), { error: 'bad_request' });
+  assert.deepEqual(phone({ op: 'goal_claim', who: 0, score: 5, ...GOALS[0] }), { error: 'conflict' });
+  assert.deepEqual(phone({ op: 'goal_claim', who: 0, score: 6, title: '映画', points: 5 }), { error: 'conflict' });
+  assert.deepEqual(phone({ op: 'goal_claim', who: 0, score: 6, title: GOALS[0].title, points: 4 }), { error: 'conflict' });
+  assert.deepEqual(phone({ op: 'goal_claim', who: 2, score: 6, ...GOALS[0] }), { error: 'bad_request' });
+  assert.equal(phone({ op: 'goal_claim', who: 0, score: 6, ...GOALS[0] }).ok, true);
+  assert.deepEqual(phone({ op: 'goal_claim', who: 0, score: 6, ...GOALS[0] }), { error: 'conflict' });
+  assert.deepEqual(getPoints(TOKEN).data.scores, [1, 0]);
+});
+
+test('目標: 目標がなかった頃の保存データも、得点と記録を残したまま使える', () => {
+  const old = { items: [{ id: 'd1', title: 'あ', points: 1 }], scores: [7, -1], history: [{ id: 'h1', who: 0, title: 'あ', points: 1, atMs: 1 }], seq: 1 };
+  props.set('POINTS', JSON.stringify(old));
+  assert.deepEqual(getPoints(TOKEN).data, { ...old, goals: [] });
+  assert.deepEqual(setGoals(GOALS).data, { ...old, goals: GOALS });
+});
+
 const postMessage = (token, body) => JSON.parse(gas.doPost({ parameter: { token, action: 'message' }, postData: { contents: JSON.stringify(body) } }).text);
 
 test('伝言: スマホが送り、タブレットが読んだことを記録できる', () => {

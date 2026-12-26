@@ -22,6 +22,16 @@ test('形式が違う応答はエラー', () => {
   }
 });
 
+test('目標は、あれば受け取り、更新前の中継ならないまま使える', () => {
+  const withGoals = { ...DATA, goals: [{ title: 'シール', points: 5 }, { title: '文房具', points: 10 }] };
+  assert.deepEqual(parsePoints({ ok: true, canEdit: true, data: withGoals }).data, withGoals);
+  assert.deepEqual(parsePoints({ ok: true, canEdit: true, data: { ...DATA, goals: [] } }).data.goals, []);
+  assert.equal('goals' in parsePoints({ ok: true, canEdit: true, data: DATA }).data, false);
+  for (const goals of [null, [null], [{ title: '', points: 1 }], [{ title: 'x', points: 0 }], [{ title: 'x', points: '1' }]]) {
+    assert.throws(() => parsePoints({ ok: true, data: { ...DATA, goals } }), JSON.stringify(goals));
+  }
+});
+
 test('読み込みは action=points を付ける', async () => {
   const fetchFn = reply({ ok: true, canEdit: false, data: DATA });
   assert.equal((await loadPointsData(settings, fetchFn)).canEdit, false);

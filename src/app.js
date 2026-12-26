@@ -14,6 +14,7 @@ import {
   removeRow, prunePacking, savePackage, applyPackage, rowsFor,
 } from './core/packing.js';
 import { isNight } from './core/night.js';
+import { newlyReached } from './core/goal.js';
 import { plugDecision, loadPowerState, savePowerState, powerTrusted } from './core/power.js';
 import { syncPacking, resetPackingBase } from './services/packingSync.js';
 import { createCachedSource } from './services/cache.js';
@@ -28,7 +29,7 @@ import { createDimmer } from './ui/dim.js';
 import {
   renderHome, renderWeek, renderWeather, renderTimer, renderTabs, renderSettings, readSettingsForm,
   renderPowerStatus, renderReminderList, renderReminderErrors, readReminderForm, resetReminderForm,
-  renderPacking, renderPackingError, ADD_CHOICE, renderHomePoints, renderPoints, renderMessage,
+  renderPacking, renderPackingError, ADD_CHOICE, renderHomePoints, renderPoints, renderGoalOverlay, renderMessage,
 } from './ui/views.js';
 import { formatEventTime, formatClock } from './ui/format.js';
 
@@ -92,6 +93,10 @@ function demoData() {
         { id: 'd8', title: 'まみぞうに怒られた', points: -3 },
       ],
       scores: [12, 9],
+      goals: [
+        { title: 'シール', points: 5 }, { title: '文房具', points: 10 }, { title: '映画', points: 20 },
+        { title: 'プール', points: 35 }, { title: '遊園地', points: 50 },
+      ],
       history: [
         [0, '自分で考えて行動できた', 1, 5], [1, 'まみぞうにほめられた', 3, 40], [1, 'タイマーで行動できなかった', -1, 130],
         [0, '言われてすぐ行動できなかった', -1, 1500], [1, '得点を使った', -15, 1600],
@@ -266,7 +271,12 @@ const POINTS_ERRORS = {
   bad_request: '項目は20文字まで、点数は−99〜99（0以外）で入れてください',
   network: '送れたか分かりません。「最近の記録」を確かめてから、もう一度押してください',
 };
-async function runPointsOp(op, done) {
+const GOAL_ERRORS = {
+  conflict: '得点か目標が変わっていたので、交換していません。最新の内容を確かめてください',
+  bad_request: 'ごほうびは20文字まで、点数は1〜999で、段階ごとに違う数を入れてください',
+  network: '送れたか分かりません。上の得点と目標を確かめてから、もう一度押してください',
+};
+async function runPointsOp(op, done, errors = POINTS_ERRORS) {
   if (pointsBusy || demo) return false;
   pointsBusy = true;
   pointsStatus = '送っています…';
@@ -279,7 +289,7 @@ async function runPointsOp(op, done) {
     pointsStatus = done;
     setPointsView({ data: { canEdit: result.canEdit, data: result.data }, error: false });
   } else {
-    pointsStatus = POINTS_ERRORS[result.error] ?? '記録できませんでした';
+    pointsStatus = errors[result.error] ?? '記録できませんでした';
   }
   nextPointsAt = result.ok ? now() + POINTS_REFRESH_MS : 0;
   frame();
@@ -290,6 +300,29 @@ const toPoints = (text) => {
   const normalized = String(text).normalize('NFKC').replace(/−/g, '-').trim();
   return /^[+-]?\d+$/.test(normalized) ? Number(normalized) : NaN;
 };
+
+// 目標の段階に届いたら、見るだけの端末（タブレット）で1回だけお祝いする。伝言が出ている間は、読み終わるまで待つ
+const GOAL_SEEN_KEY = 'desk.goalSeen';
+let goalWinners = []; // { who, title, points }
+let goalUntil = 0;
+const goalVisible = () => goalWinners.length > 0;
+function checkGoals(nowMs) {
+  const view = currentPoints().data;
+  if (goalVisible() && nowMs >= goalUntil) goalWinners = [];
+  if (!view || view.canEdit || messageVisible()) return;
+  const saved = storage.getItem(GOAL_SEEN_KEY);
+  let seen = null;
+  try { seen = JSON.parse(saved); } catch { /* 壊れていたら初めてとして扱う */ }
+  const result = newlyReached(seen, view.data);
+  const text = JSON.stringify(result.seen);
+  if (text !== saved) storage.setItem(GOAL_SEEN_KEY, text);
+  // 出ている間に取り消しや交換があったら閉じる
+  goalWinners = goalWinners.filter((w) => view.data.scores[w.who] >= w.points);
+  if (result.winners.length === 0) return;
+  goalWinners = [...goalWinners.filter((w) => !result.winners.some((n) => n.who === w.who)), ...result.winners].sort((a, b) => a.who - b.who);
+  goalUntil = nowMs + TOAST_MS;
+  notifier.notify('goal');
+}
 
 // ---- 伝言 ----
 const MESSAGE_REFRESH_MS = 30000;
@@ -750,6 +783,13 @@ pointsScreen.addEventListener('click', (event) => {
     if (window.confirm(question)) runPointsOp({ op: 'use', who, score }, `${personNames(settings)[who]}の得点を0にしました`);
   } else if (action === 'undo') {
     runPointsOp({ op: 'undo', entryId: id }, '取り消しました');
+  } else if (action === 'goal_claim') {
+    const who = Number(button.dataset.who);
+    const { title } = button.dataset;
+    const score = Number(button.dataset.score);
+    const points = Number(button.dataset.points);
+    const name = personNames(settings)[who];
+    if (window.confirm(`${name}の${points}点を「${title}」と交換しますか？（残り${score - points}点）`)) runPointsOp({ op: 'goal_claim', who, score, title, points }, `${name}の${points}点を交換しました`, GOAL_ERRORS);
   } else if (action === 'item_delete') {
     if (window.confirm('この項目を削除しますか？（記録と得点は残ります）')) runPointsOp({ op: 'item_delete', id }, '削除しました');
   } else if (action === 'item_update') {
@@ -762,6 +802,14 @@ document.getElementById('pt-add').addEventListener('submit', async (event) => {
   const form = event.currentTarget;
   const ok = await runPointsOp({ op: 'item_add', title: form.elements.title.value, points: toPoints(form.elements.points.value) }, '追加しました');
   if (ok) form.reset();
+});
+
+document.getElementById('pt-goals-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const goals = [...event.currentTarget.querySelectorAll('.pt-item')].map((row) => ({
+    title: row.querySelector('[name=title]').value.trim(), points: row.querySelector('[name=points]').value.trim(),
+  })).filter((goal) => goal.title !== '' || goal.points !== '').map((goal) => ({ ...goal, points: toPoints(goal.points) }));
+  runPointsOp({ op: 'goals_set', goals }, '目標を保存しました', GOAL_ERRORS);
 });
 
 // ---- 伝言の操作 ----
@@ -777,6 +825,8 @@ document.getElementById('msg-read').addEventListener('click', () => {
   nextMessageAt = 0;
   frame();
 });
+
+document.getElementById('goal-close').addEventListener('click', () => { goalWinners = []; frame(); });
 
 // ---- データの更新 ----
 // 成功したら30分後、失敗したら1分後から間隔を倍にしながら取り直す
@@ -864,6 +914,11 @@ function frame() {
     showToast(`🔁 ${due[0].time} ${due.map((r) => r.title).join('、')}`);
   });
 
+  guarded(() => {
+    checkGoals(nowMs);
+    renderGoalOverlay(document, { winners: goalWinners, settings });
+  });
+
   const snap = timer.snapshot();
   guarded(() => {
     document.body.dataset.phase = snap.status === 'idle' ? 'idle' : snap.phase;
@@ -871,7 +926,7 @@ function frame() {
     const night = settings.nightEnabled && isNight(nowMs, settings.nightStart, settings.nightEnd);
     document.body.classList.toggle('night', night);
     dimmer.setAfter(night ? NIGHT_DIM_MS : settings.dimAfterMin * 60000);
-    dimmer.hold(snap.status === 'running' || !toast.hidden || messageVisible());
+    dimmer.hold(snap.status === 'running' || !toast.hidden || messageVisible() || goalVisible());
     dimmer.tick();
   });
 

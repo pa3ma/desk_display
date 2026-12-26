@@ -99,6 +99,13 @@
         <h2>最近の記録</h2>
         <ol class="pt-history" id="pt-history"></ol>
 
+        <h2>ごほうび目標の設定</h2>
+        <p class="help" id="pt-goal-help"></p>
+        <form id="pt-goals-form" novalidate hidden>
+          <ul class="pt-goals" id="pt-goals"></ul>
+          <button type="submit">目標を保存</button>
+        </form>
+
         <h2>得点項目の設定</h2>
         <p class="help">点数はプラスもマイナスも入れられます（−99〜99、0以外）。</p>
         <ul class="pt-items" id="pt-items"></ul>
@@ -262,7 +269,13 @@
     <a href="#settings" data-tab="settings">設定</a>
   </nav>
 
-  <div id="msg-overlay" role="alertdialog" aria-labelledby="msg-text" hidden>
+  <div id="goal-overlay" class="overlay" role="alertdialog" aria-labelledby="goal-title" aria-describedby="goal-reward" hidden>
+    <p class="goal-mark" aria-hidden="true">🎉</p>
+    <p class="msg-text" id="goal-title"></p>
+    <ul class="goal-reward" id="goal-reward"></ul>
+    <button type="button" class="primary" id="goal-close">やったね！</button>
+  </div>
+  <div id="msg-overlay" class="overlay" role="alertdialog" aria-labelledby="msg-text" hidden>
     <p class="msg-time" id="msg-time"></p>
     <p class="msg-text" id="msg-text"></p>
     <p class="msg-voice" id="msg-voice" role="status"></p>
