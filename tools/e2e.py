@@ -55,6 +55,13 @@ def check(name, cond, detail=""):
         failures.append(name)
 
 
+def advance_minutes(page, minutes):
+    """通信の時間切れ（20秒）より短く刻んで時計を進め、そのつど中継の返事を待つ"""
+    for _ in range(minutes * 4):
+        page.clock.run_for(15000)
+        page.wait_for_timeout(40)
+
+
 def body_has(page, cls):
     return page.evaluate(f"document.body.classList.contains('{cls}')")
 
@@ -582,13 +589,10 @@ def run_power(browser):
     page.clock.run_for(2000)
     page.wait_for_timeout(200)
     check("電源: 上限以上で「切」を送る", state["plug"] == ["on", "off"], str(state["plug"]))
-    page.clock.run_for(6 * 60000)
-    page.wait_for_timeout(200)
+    advance_minutes(page, 6)
     check("電源: 切ったのに充電が続いていれば5分後に送り直す", state["plug"] == ["on", "off", "off"], str(state["plug"]))
     page.evaluate("window.__battery(0.85, false)")  # プラグが切れて充電が止まった
-    for _ in range(11):
-        page.clock.run_for(60000)
-        page.wait_for_timeout(30)
+    advance_minutes(page, 11)
     check("電源: 充電が止まれば送り直しをやめる", state["plug"] == ["on", "off", "off"], str(state["plug"]))
     check("電源: 指示がない間は10分ごとに生存連絡を送る", state["heartbeat"] >= 1, str(state["heartbeat"]))
     go(page, "settings")
