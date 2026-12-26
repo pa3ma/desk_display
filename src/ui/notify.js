@@ -18,23 +18,26 @@ const LONG_REPEATS = 7;
 const ALARM_VOLUME = 0.95;
 // 予告は本番の通知と聞き分けられるよう、控えめにする
 const WARN_VOLUME = 0.4;
-const LONG_KINDS = new Set(['work_end', 'break_end', 'event', 'depart', 'message']);
+const LONG_KINDS = new Set(['work_end', 'break_end', 'event', 'depart']);
+// 伝言は、このあとに読み上げるので短く3回だけ鳴らす
+const MESSAGE_REPEATS = 3;
+const MESSAGE_PERIOD_SEC = 0.8;
 
 // タイマーの予告と終了は音声で知らせる。終了は聞き逃さないよう繰り返す
 const VOICE_REPEATS = { break_soon: 1, work_end: 3, break_end: 3 };
 const VOICE_GAP_SEC = 0.6;
 
+const repeat = (pattern, times, periodSec) => Array.from({ length: times },
+  (_, i) => pattern.map(([freq, offset]) => [freq, i * periodSec + offset])).flat();
+
 // 鳴らす音の一覧 [周波数, 開始までの秒] を作る
 function schedule(kind) {
   const pattern = PATTERNS[kind] ?? PATTERNS.event;
+  if (kind === 'message') return repeat(pattern, MESSAGE_REPEATS, MESSAGE_PERIOD_SEC);
   if (!LONG_KINDS.has(kind)) return pattern;
   const patternSec = pattern[pattern.length - 1][1] + TONE_SEC + TONE_TAIL_SEC;
   const period = (LONG_SEC - patternSec) / (LONG_REPEATS - 1); // 最後の音型がちょうど LONG_SEC で終わる
-  const tones = [];
-  for (let i = 0; i < LONG_REPEATS; i++) {
-    for (const [freq, offset] of pattern) tones.push([freq, i * period + offset]);
-  }
-  return tones;
+  return repeat(pattern, LONG_REPEATS, period);
 }
 
 export function createNotifier({ audioContextFactory, flash, onStateChange = () => {}, loadVoice }) {

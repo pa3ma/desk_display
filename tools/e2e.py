@@ -916,8 +916,6 @@ def run_message_voice(browser):
 
         def on_speech(route):
             asked.append(parse_qs(urlparse(route.request.url).query)["text"][0])
-            if data.get("slow"):
-                return  # 返事をしない
             if service == "down":
                 route.abort()
                 return
@@ -941,22 +939,26 @@ def run_message_voice(browser):
         check(f"読み上げ({service}): 文章を口調を変えて1回だけ音声サービスに送る", asked == ["あと10分で帰るのだ"], str(asked))
         check(f"読み上げ({service}): 文字は待たずに、送ったまま出る", page.is_visible("#msg-overlay") and page.inner_text("#msg-text") == "あと10分で帰るよ")
         page.wait_for_timeout(200)
+        check(f"読み上げ({service}): 通知音を3回鳴らす", page.evaluate("window.__tones") == 6, str(page.evaluate("window.__tones")))
+        check(f"読み上げ({service}): 通知音の間はまだ読まない", page.evaluate("window.__played") == [])
+        page.click("#msg-text")  # 通知音を止めるつもりで触れる
+        page.clock.run_for(3000)
+        page.wait_for_timeout(200)
         expected = ["https://audio1.tts.quest/1.mp3"] if service == "ok" else []
-        check(f"読み上げ({service}): 待たずに再生する", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
-        tones = page.evaluate("window.__tones")
-        check(f"読み上げ({service}): 通知音は読めないときだけ鳴る", tones == (0 if service == "ok" else 14), str(tones))
+        check(f"読み上げ({service}): 通知音の間に触れても、そのあと読む", page.evaluate("window.__played") == expected, str(page.evaluate("window.__played")))
         page.clock.run_for(1000)
         voice = page.inner_text("#msg-voice")
         check(f"読み上げ({service}): 結果を画面に出す", ("読み上げました" if service == "ok" else "つながりません") in voice, voice)
         if service == "ok":
-            data["slow"] = True
-            arrive(2, "やっぱり20分")
+            paused = page.evaluate("window.__paused")
             page.click("#msg-text")
-            page.clock.run_for(21000)
-            page.wait_for_timeout(100)
-            check("読み上げ: 触れて止めたことを画面に出す", "止めました" in page.inner_text("#msg-voice"), page.inner_text("#msg-voice"))
-            check("読み上げ: 準備中に触れたら、そのあと読まず、通知音も鳴らない", page.evaluate("[window.__played, window.__tones]") == [expected, 0]
-                  and len(asked) == 2, str(page.evaluate("[window.__played, window.__tones]")))
+            check("読み上げ: 読んでいる途中で触れたら止める", page.evaluate("window.__paused") > paused)
+            arrive(2, "やっぱり20分")
+            page.click("#msg-read")
+            page.clock.run_for(5000)
+            page.wait_for_timeout(200)
+            check("読み上げ: 「読んだ」を押したら読まない", page.evaluate("window.__played") == expected and len(asked) == 2,
+                  str(page.evaluate("window.__played")))
         check(f"読み上げ({service}): エラーなし", not errors, str(errors))
         page.context.close()
 

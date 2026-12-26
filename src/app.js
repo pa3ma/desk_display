@@ -345,11 +345,7 @@ const reader = createReader({
   audio: new Audio(),
   makeSpeech: (text) => requestSpeech(toZunda(text), { fetchFn: timedFetch, wait }),
   wait,
-  onState: (state) => {
-    messageVoice = state;
-    // 読めなかったときだけ、代わりに通知音で知らせる
-    if (!['making', 'loading', 'playing', 'stopped'].includes(state)) notifier.notify('message');
-  },
+  onState: (state) => { messageVoice = state; },
 });
 let flashTimeout = 0;
 function flash(kind) {
@@ -394,8 +390,8 @@ let lastInteraction = now();
 for (const type of ['pointerdown', 'keydown', 'input']) {
   document.addEventListener(type, () => { dimmer.touch(); lastInteraction = now(); }, true);
 }
-// 画面に触れたら、鳴っている通知音と読み上げを止める（気付いた合図）
-document.addEventListener('pointerdown', () => { notifier.silence(); reader.stop(); }, true);
+// 画面に触れたら、鳴っている通知音か読み上げを止める（気付いた合図）
+document.addEventListener('pointerdown', () => { notifier.silence(); reader.touch(); }, true);
 // 音の許可は「指を離した」操作でないと通らないブラウザがあるため click で行う。
 // 実際に音が出せる状態になるまで、タッチのたびに試す。
 document.addEventListener('click', () => {
@@ -775,6 +771,7 @@ document.getElementById('msg-form').addEventListener('submit', async (event) => 
   if (await sendMessage(form.elements.text.value)) form.reset();
 });
 document.getElementById('msg-read').addEventListener('click', () => {
+  reader.stop();
   messageDismissed = messageView.message.id;
   messageReadPending = messageDismissed;
   nextMessageAt = 0;
@@ -852,14 +849,10 @@ function frame() {
     const key = `msg:${id}@${atMs}`;
     if (notified.has(key)) return;
     remember([key], nowMs);
-    if (notifier.isUnlocked()) {
-      flash('message');
-      reader.read(text);
-    } else {
-      // 音を出せない間は、文章を外部の音声サービスに送らない
-      notifier.notify('message');
-      messageVoice = 'locked';
-    }
+    notifier.notify('message');
+    // 音を出せない間は、文章を外部の音声サービスに送らない
+    if (notifier.isUnlocked()) reader.read(text);
+    else messageVoice = 'locked';
   });
 
   guarded(() => {

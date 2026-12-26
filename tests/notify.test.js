@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createNotifier } from '../src/ui/notify.js';
 import { createDimmer } from '../src/ui/dim.js';
+import { READ_DELAY_MS } from '../src/ui/reader.js';
 
 // 鳴らした音を記録する偽の AudioContext
 function fakeAudio(initialState = 'running') {
@@ -211,8 +212,8 @@ test('予定の通知音は電子音のまま', async () => {
   assert.equal(sources.length, 0);
 });
 
-test('出発と伝言の音は約10秒、準備の音は短く控えめ', () => {
-  for (const kind of ['depart', 'message']) {
+test('出発の音は約10秒、準備の音は短く控えめ', () => {
+  for (const kind of ['depart']) {
     const { n, log } = unlocked();
     n.notify(kind);
     assert.ok(Math.max(...log.stops) >= 9.8, kind);
@@ -221,4 +222,12 @@ test('出発と伝言の音は約10秒、準備の音は短く控えめ', () => 
   n.notify('prepare');
   assert.ok(Math.max(...log.stops) < 2);
   assert.ok(Math.max(...log.volumes) <= 0.5);
+});
+
+test('伝言の音は3回で、読み上げが始まる前に鳴り終わる', () => {
+  const { n, log } = unlocked();
+  n.notify('message');
+  assert.equal(log.tones, 3 * 2); // 2音の音型を3回
+  assert.ok(Math.min(...log.volumes) >= 0.9);
+  assert.ok(Math.max(...log.stops) * 1000 < READ_DELAY_MS, `${Math.max(...log.stops)} 秒`);
 });
