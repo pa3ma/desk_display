@@ -311,6 +311,12 @@ body[data-screen="points"] #screen-points { display: block; overflow-y: auto; }
 .scores li { display: flex; align-items: baseline; justify-content: space-between; gap: 2vmin; padding: 0.4vmin 2.4vmin; border-radius: 1.4vmin; background: rgba(0, 0, 0, 0.22); }
 .score-name { font-size: 4vmin; color: var(--muted); }
 .score-value { font-size: 9vmin; font-weight: 700; line-height: 1.15; }
+.scores li { flex-wrap: wrap; row-gap: 0; min-width: 0; }
+.goal { flex: 1 0 100%; min-width: 0; padding-bottom: 0.8vmin; }
+.goal-text { display: block; font-size: 3vmin; line-height: 1.4; overflow-wrap: anywhere; }
+.goal-bar { display: block; position: relative; height: 1.6vmin; border-radius: 0.8vmin; background: var(--line); overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: var(--amber); }
+.goal-bar b { position: absolute; top: 0; bottom: 0; width: 0.5vmin; margin-left: -0.25vmin; background: var(--ground); }
 .score-items { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3vmin; font-size: 2.8vmin; line-height: 1.4; }
 .score-items li, .score-history li { display: flex; align-items: baseline; gap: 1.4vmin; min-width: 0; }
 .si-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -343,6 +349,13 @@ body[data-points="true"] .home-weather { padding-top: 4vmin; }
 .pt-item { display: grid; grid-template-columns: 1fr 4.5em auto auto; gap: 1.2vmin; align-items: center; margin-bottom: 1.4vmin; }
 .pt-item input { margin: 0; min-width: 0; min-height: max(52px, 8vmin); font-size: max(16px, 3vmin); }
 #pt-add { grid-template-columns: 1fr 4.5em auto; }
+.pt-person .goal { margin: 1.2vmin 0 1.6vmin; }
+.pt-person .goal-text { font-size: max(15px, 3vmin); }
+.pt-person .goal-bar { height: max(10px, 1.6vmin); }
+.pt-person .goal-bar b { width: max(3px, 0.5vmin); }
+.pt-claims { display: grid; gap: 1.2vmin; margin-bottom: 1.6vmin; }
+#screen-points .pt-claim { border-color: var(--amber); color: var(--amber); }
+.pt-goals .pt-item { grid-template-columns: 4.5em auto 1fr; }
 
 @media (orientation: portrait) {
   body[data-points="true"] #screen-home {
@@ -365,20 +378,23 @@ body[data-points="true"] .home-weather { padding-top: 4vmin; }
   }
   body[data-points="true"] .home-weather { padding-top: 0; }
   body[data-points="true"] .score-board { border-top: 0; align-self: start; }
-  body[data-points="true"] .score-items { grid-template-columns: 1fr; }
+  body[data-points="true"] .score-items { grid-template-columns: 1fr; line-height: 1.3; }
+  body[data-points="true"] .score-history { line-height: 1.35; }
   body[data-points="true"] .battery { top: auto; bottom: 1vmin; right: auto; left: var(--pad); }
   /* 明日のカードと重ならないよう、左の列の右上に置く */
   body[data-points="true"][data-tomorrow="true"] .battery { top: var(--pad); bottom: auto; left: auto; right: calc(50% + 2.5vmin); }
 }
 
 /* 伝言 */
-#msg-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; padding: 6vmin; background: var(--ground); text-align: center; overflow-y: auto; }
-#msg-overlay[hidden] { display: none; }
+.overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; padding: 6vmin; background: var(--ground); text-align: center; overflow-y: auto; }
+.overlay[hidden] { display: none; }
+.goal-mark { font-size: 20vmin; line-height: 1.1; }
+.goal-reward { font-size: 6vmin; color: var(--amber); font-weight: 700; overflow-wrap: anywhere; }
 .msg-text { font-size: 9vmin; font-weight: 700; overflow-wrap: anywhere; }
 .msg-time { color: var(--amber); font-size: 4vmin; }
 .msg-voice { font-size: max(14px, 2.8vmin); opacity: .8; }
 .msg-voice:empty { display: none; }
-#msg-read { min-width: 50vmin; min-height: 12vmin; font-size: 5vmin; }
+#msg-read, #goal-close { min-width: 50vmin; min-height: 12vmin; font-size: 5vmin; }
 #screen-message h1 { font-size: max(22px, 5vmin); font-weight: 500; }
 #screen-message button { font-size: max(15px, 3vmin); min-height: max(52px, 8vmin); }
 #msg-form input { font-size: max(16px, 3.4vmin); min-height: max(52px, 8vmin); }

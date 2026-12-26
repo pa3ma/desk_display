@@ -5,11 +5,15 @@ import { relayUrlFor } from './plug.js';
 const isText = (v) => typeof v === 'string' && v !== '';
 const isItem = (i) => Boolean(i) && isText(i.id) && isText(i.title) && Number.isInteger(i.points);
 const isEntry = (h) => isItem(h) && (h.who === 0 || h.who === 1) && Number.isFinite(h.atMs);
+// 目標は後から足した項目なので、更新前の中継の応答や保存データにはない
+const isGoal = (g) => Boolean(g) && isText(g.title) && Number.isInteger(g.points) && g.points > 0;
+const isGoals = (list) => Array.isArray(list) && list.every(isGoal);
 
 export function isPointsData(d) {
   return Boolean(d) && Array.isArray(d.items) && d.items.every(isItem)
     && Array.isArray(d.scores) && d.scores.length === 2 && d.scores.every(Number.isInteger)
-    && Array.isArray(d.history) && d.history.every(isEntry);
+    && Array.isArray(d.history) && d.history.every(isEntry)
+    && (d.goals === undefined || isGoals(d.goals));
 }
 
 export function parsePoints(json) {
@@ -19,8 +23,8 @@ export function parsePoints(json) {
     if (json?.error === 'bad_request' || json?.error === 'forbidden') error.code = 'outdated';
     throw error;
   }
-  const { items, scores, history } = json.data;
-  return { canEdit: json.canEdit === true, data: { items, scores, history } };
+  const { items, scores, history, goals } = json.data;
+  return { canEdit: json.canEdit === true, data: { items, scores, history, ...(goals && { goals }) } };
 }
 
 export async function loadPointsData(settings, fetchFn = fetch) {

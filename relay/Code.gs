@@ -9,7 +9,7 @@
  *  3. アプリからの連絡が30分途絶えたら、プラグを自動で入れる（電池切れ防止）。
  *  4. 持ち物確認表のデータを預かり、タブレットとスマホなどの間で同じ内容にする。
  *  6. スマホからの伝言（最新の1件）を預かる。送れるのは PHONE_TOKEN の URL だけ。
- *  5. 2人分の得点を預かる。付ける・使う（0にする）・取り消す・項目の設定は、PHONE_TOKEN の URL だけができる。
+ *  5. 2人分の得点とごほうび目標を預かる。付ける・使う（0にする）・交換する・取り消す・項目と目標の設定は、PHONE_TOKEN の URL だけができる。
  *
  * デプロイ手順（初回）:
  *  1. https://script.google.com で新しいプロジェクトを作り、このファイルの内容を貼り付ける。
@@ -51,6 +51,8 @@ var POINTS_HISTORY = 5;
 var POINTS_MAX_ITEMS = 12;
 var POINTS_TITLE_MAX = 20;
 var POINTS_VALUE_MAX = 99;
+var GOAL_POINTS_MAX = 999;
+var GOAL_MAX_COUNT = 5;
 var SWITCHBOT_API = 'https://api.switch-bot.com/v1.1';
 
 function nowMs_() {
@@ -153,7 +155,11 @@ function pointsReply_(role, data) {
 
 function readPoints_() {
   var raw = props_().getProperty(POINTS_KEY);
-  if (raw) return JSON.parse(raw);
+  if (raw) {
+    var saved = JSON.parse(raw);
+    if (!saved.goals) saved.goals = []; // 目標がなかった頃の保存データ
+    return saved;
+  }
   return {
     items: [
       { id: 'd1', title: '言われてすぐ行動できた', points: 1 },
@@ -166,9 +172,26 @@ function readPoints_() {
       { id: 'd8', title: 'まみぞうに怒られた', points: -3 }
     ],
     scores: [0, 0],
+    goals: [],
     history: [],
     seq: 0
   };
+}
+
+/** ごほうび目標（2人共通で5段階まで）を確かめ、点数の小さい順に並べて返す。点数が同じ段階や不正な値があれば null */
+function goals_(list) {
+  if (!Array.isArray(list) || list.length > GOAL_MAX_COUNT) return null;
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var title = itemTitle_(list[i] && list[i].title);
+    var points = list[i] && list[i].points;
+    var ok = typeof points === 'number' && Math.floor(points) === points && points >= 1 && points <= GOAL_POINTS_MAX;
+    if (title === null || !ok || seen[points]) return null;
+    seen[points] = true;
+    out.push({ title: title, points: points });
+  }
+  return out.sort(function (a, b) { return a.points - b.points; });
 }
 
 function itemTitle_(value) {
@@ -205,6 +228,24 @@ function applyPointsOp_(data, op) {
     data.scores[op.who] = 0;
     data.seq += 1;
     data.history.unshift({ id: 'h' + data.seq, who: op.who, title: op.score > 0 ? '得点を使った' : '得点を0に戻した', points: -op.score, atMs: nowMs_() });
+    data.history = data.history.slice(0, POINTS_HISTORY);
+    return null;
+  }
+  if (op.op === 'goals_set') {
+    var goals = goals_(op.goals);
+    if (goals === null) return 'bad_request';
+    data.goals = goals;
+    return null;
+  }
+  if (op.op === 'goal_claim') {
+    // その段階の点数だけ引き、余りは残す。確認画面で見た得点か目標から変わっていたら、交換せずに知らせる
+    if (op.who !== 0 && op.who !== 1) return 'bad_request';
+    var goal = data.goals.filter(function (g) { return g.points === op.points && g.title === op.title; })[0];
+    if (!goal || data.scores[op.who] !== op.score) return 'conflict';
+    if (op.score < goal.points) return 'bad_request';
+    data.scores[op.who] -= goal.points;
+    data.seq += 1;
+    data.history.unshift({ id: 'h' + data.seq, who: op.who, title: goal.title + 'と交換', points: -goal.points, atMs: nowMs_() });
     data.history = data.history.slice(0, POINTS_HISTORY);
     return null;
   }
