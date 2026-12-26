@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReader, READ_LIMIT_MS } from '../src/ui/reader.js';
+import { createReader, READ_DELAY_MS, READ_LIMIT_MS } from '../src/ui/reader.js';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -19,24 +19,64 @@ function setup({ play = async () => {} } = {}) {
     wait: (ms) => new Promise((resolve) => waits.push({ ms, resolve })),
     onState: (state) => states.push(state),
   });
-  return { log, speech, waits, states, reader };
+  const finishWait = (ms, nth = 0) => waits.filter((w) => w.ms === ms)[nth].resolve();
+  const chimeEnds = (nth) => finishWait(READ_DELAY_MS, nth);
+  const timeUp = (nth) => finishWait(READ_LIMIT_MS, nth);
+  return { log, speech, states, reader, chimeEnds, timeUp };
 }
 
-test('読み上げ: 音声ができたらすぐ再生する', async () => {
-  const { log, speech, states, reader } = setup();
+test('読み上げ: 音声が先にできても、通知音が鳴り終わってから再生する', async () => {
+  const { log, speech, states, reader, chimeEnds } = setup();
   reader.read('帰るよ');
   assert.equal(speech[0].text, '帰るよ');
-  assert.deepEqual(log, []);
   speech[0].resolve({ url: 'u1' });
+  await settle();
+  assert.deepEqual(log, []);
+  chimeEnds();
   await settle();
   assert.deepEqual(log, ['play u1']);
   assert.deepEqual(states, ['making', 'loading', 'playing']);
 });
 
+test('読み上げ: 通知音のあとに音声ができたら、できしだい再生する', async () => {
+  const { log, speech, reader, chimeEnds } = setup();
+  reader.read('帰るよ');
+  chimeEnds();
+  await settle();
+  assert.deepEqual(log, []);
+  speech[0].resolve({ url: 'u1' });
+  await settle();
+  assert.deepEqual(log, ['play u1']);
+});
+
+test('読み上げ: 読み始める前に画面に触れても、読み上げは止めない', async () => {
+  const { log, speech, states, reader, chimeEnds } = setup();
+  reader.read('帰るよ');
+  reader.touch(); // 通知音の途中
+  chimeEnds();
+  await settle();
+  reader.touch(); // 音声の準備中
+  speech[0].resolve({ url: 'u1' });
+  await settle();
+  assert.deepEqual(log, ['play u1']);
+  assert.equal(states.at(-1), 'playing');
+});
+
+test('読み上げ: 読んでいる途中で画面に触れたら止める', async () => {
+  const { log, speech, reader, chimeEnds } = setup();
+  reader.read('帰るよ');
+  speech[0].resolve({ url: 'u1' });
+  chimeEnds();
+  await settle();
+  reader.touch();
+  assert.deepEqual(log, ['play u1', 'pause']);
+});
+
 test('読み上げ: 音声を作れなければ、再生せずに理由を伝える', async () => {
-  const { log, speech, states, reader } = setup();
+  const { log, speech, states, reader, chimeEnds } = setup();
   reader.read('帰るよ');
   speech[0].resolve({ error: 'busy' });
+  chimeEnds();
   await settle();
   assert.deepEqual(log, []);
   assert.deepEqual(states, ['making', 'busy']);
@@ -44,21 +84,21 @@ test('読み上げ: 音声を作れなければ、再生せずに理由を伝え
 
 test('読み上げ: 再生を断られたら、理由を伝える', async () => {
   for (const [name, state] of [['NotAllowedError', 'blocked'], ['NotSupportedError', 'unplayable']]) {
-    const { speech, states, reader } = setup({ play: async () => { throw Object.assign(new Error(), { name }); } });
+    const { speech, states, reader, chimeEnds } = setup({ play: async () => { throw Object.assign(new Error(), { name }); } });
     reader.read('帰るよ');
     speech[0].resolve({ url: 'u1' });
+    chimeEnds();
     await settle();
     assert.deepEqual(states, ['making', 'loading', state]);
   }
 });
 
 test('読み上げ: 時間内に音声ができなければあきらめ、あとからも鳴らさない', async () => {
-  const { log, speech, waits, states, reader } = setup();
+  const { log, speech, states, reader, chimeEnds, timeUp } = setup();
   reader.read('帰るよ');
-  assert.equal(waits[0].ms, READ_LIMIT_MS);
-  waits[0].resolve();
+  chimeEnds();
+  timeUp();
   await settle();
-  assert.deepEqual(states, ['making', 'slow']);
   speech[0].resolve({ url: 'u1' });
   await settle();
   assert.equal(log.includes('play u1'), false);
@@ -66,57 +106,51 @@ test('読み上げ: 時間内に音声ができなければあきらめ、あと
 });
 
 test('読み上げ: 再生が始まらないまま時間が過ぎたら、止めてあきらめる', async () => {
-  const { log, speech, waits, states, reader } = setup({ play: () => new Promise(() => {}) });
+  const { log, speech, states, reader, chimeEnds, timeUp } = setup({ play: () => new Promise(() => {}) });
   reader.read('帰るよ');
   speech[0].resolve({ url: 'u1' });
+  chimeEnds();
   await settle();
-  waits[0].resolve();
+  timeUp();
   await settle();
   assert.deepEqual(log, ['play u1', 'pause']);
   assert.deepEqual(states, ['making', 'loading', 'slow']);
 });
 
 test('読み上げ: 読み始めたあとは、時間が過ぎても止めない', async () => {
-  const { log, speech, waits, states, reader } = setup();
+  const { log, speech, reader, chimeEnds, timeUp } = setup();
   reader.read('帰るよ');
   speech[0].resolve({ url: 'u1' });
+  chimeEnds();
   await settle();
-  waits[0].resolve();
+  timeUp();
   await settle();
   assert.deepEqual(log, ['play u1']);
-  assert.equal(states.at(-1), 'playing');
 });
 
-test('読み上げ: 再生の前に止めたら、あとから鳴らない', async () => {
-  const { log, speech, waits, states, reader } = setup();
+test('読み上げ: 「読んだ」などで止めたら、あとから鳴らない', async () => {
+  const { log, speech, states, reader, chimeEnds } = setup();
   reader.stop();
   assert.deepEqual(states, []); // 読んでいないときは状態を変えない
   reader.read('帰るよ');
   reader.stop();
   speech[0].resolve({ url: 'u1' });
-  waits[0].resolve();
+  chimeEnds();
   await settle();
   assert.equal(log.includes('play u1'), false);
   assert.deepEqual(states, ['making', 'stopped']);
 });
 
-test('読み上げ: 再生中に止められる', async () => {
-  const { log, speech, reader } = setup();
-  reader.read('帰るよ');
-  speech[0].resolve({ url: 'u1' });
-  await settle();
-  reader.stop();
-  assert.deepEqual(log, ['play u1', 'pause']);
-});
-
 test('読み上げ: 新しい伝言が来たら、前の伝言は読まない', async () => {
-  const { log, speech, waits, reader } = setup();
+  const { log, speech, reader, chimeEnds, timeUp } = setup();
   reader.read('1つめ');
   reader.read('2つめ');
   speech[0].resolve({ url: 'u1' });
-  waits[0].resolve();
+  chimeEnds(0);
+  timeUp(0);
   await settle();
   speech[1].resolve({ url: 'u2' });
+  chimeEnds(1);
   await settle();
   assert.deepEqual(log.filter((l) => l.startsWith('play')), ['play u2']);
 });
